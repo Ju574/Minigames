@@ -1,0 +1,3 @@
+# Lokale Claude-Einstellungen, gehören nicht ins öffentliche Repo
+CLAUDE.local.md
+.claude/settings.local.json
