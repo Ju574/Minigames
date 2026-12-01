@@ -32,3 +32,11 @@ https://ju574.github.io/Minigames/
 - Einstellbar: nach einem Treffer nochmal schießen (Standard: an).
 - Computer: *Leicht* zufällig, *Normal* Suchen + gezieltes Nachsetzen,
   *Schwer* Wahrscheinlichkeitskarte über alle möglichen Schiffslagen.
+
+### Schiffe versenken – Grafik
+
+- Wasser: Lichtnetz-Textur wird beim Laden einmal per Canvas berechnet (nahtlos kachelbar)
+  und danach nur per CSS-Transform verschoben – keine Bilddateien, schont den Akku.
+- Schiffe sind SVG-Modelle (`SHIP_ART` in `game.js`), Effekte (Explosion, Fontäne, Rauch,
+  Blasen, Radar) sind reine CSS-Animationen.
+- Bei „Bewegung reduzieren“ im System werden die Animationen abgeschaltet.

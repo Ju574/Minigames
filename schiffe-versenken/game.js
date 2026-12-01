@@ -288,7 +288,9 @@ const SHIP_ART = [
 
 function shipSVG(f, horiz) {
   const L = FLEET[f].len * 100;
-  const art = SHIP_ART[f](L);
+  // Wellenschlag rund um den Rumpf, darüber das eigentliche Schiff
+  const foam = `<path d="${f === 4 ? subHullPath(L) : hullPath(L)}" class="foam"/>`;
+  const art = foam + SHIP_ART[f](L);
   return horiz
     ? `<svg viewBox="0 0 ${L} 100" preserveAspectRatio="none" aria-hidden="true">${art}</svg>`
     : `<svg viewBox="0 0 100 ${L}" preserveAspectRatio="none" aria-hidden="true"><g transform="translate(100 0) rotate(90)">${art}</g></svg>`;
@@ -346,7 +348,58 @@ function gridPlace(node, r, c, rowSpan = 1, colSpan = 1) {
   node.style.gridColumn = `${c + 2} / span ${colSpan}`;
 }
 
-function buildBoard(container, onCell, onHover) {
+/* Lichtreflexe im Wasser: einmal beim Start als nahtlos kachelbare Textur berechnet,
+   danach nur noch per CSS verschoben (schont den Handy-Akku). */
+function makeCausticTexture() {
+  try {
+    const N = 256, TAU = Math.PI * 2;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = N;
+    const ctx = cv.getContext('2d');
+    const img = ctx.createImageData(N, N);
+    const d = img.data;
+    // Zellmuster (wie Lichtnetz am Grund eines Pools): helle Linien zwischen Zufallspunkten
+    let seed = 7;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const pts = Array.from({ length: 16 }, () => [rnd() * N, rnd() * N]);
+    const wrap = v => { v = Math.abs(v) % N; return Math.min(v, N - v); };
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        // leichte Verzerrung, damit die Linien wellig wirken (periodisch -> nahtlos)
+        const wx = x + 6 * Math.sin(TAU * (3 * y) / N + 1.3);
+        const wy = y + 6 * Math.sin(TAU * (3 * x) / N + 0.4);
+        let f1 = 1e9, f2 = 1e9;
+        for (const [px, py] of pts) {
+          const dx = wrap(wx - px), dy = wrap(wy - py);
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          if (dist < f1) { f2 = f1; f1 = dist; } else if (dist < f2) f2 = dist;
+        }
+        const e = f2 - f1;
+        const line = Math.exp(-(e * e) / 9) + 0.25 * Math.exp(-(e * e) / 60);
+        const k = (y * N + x) * 4;
+        d[k] = 180; d[k + 1] = 230; d[k + 2] = 244; d[k + 3] = Math.min(255, Math.round(line * 150));
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+
+    // Weichzeichnen ohne Nahtstellen: 3×3 Kacheln weichzeichnen, Mitte ausschneiden
+    const big = document.createElement('canvas');
+    big.width = big.height = N * 3;
+    const bctx = big.getContext('2d');
+    if ('filter' in bctx) bctx.filter = 'blur(1.4px)';
+    for (let ty = 0; ty < 3; ty++) for (let tx = 0; tx < 3; tx++) bctx.drawImage(cv, tx * N, ty * N);
+    ctx.clearRect(0, 0, N, N);
+    ctx.drawImage(big, N, N, N, N, 0, 0, N, N);
+    return cv.toDataURL('image/png');
+  } catch (e) {
+    return null;
+  }
+}
+
+const causticUrl = makeCausticTexture();
+if (causticUrl) document.documentElement.style.setProperty('--caustic', `url(${causticUrl})`);
+
+function buildBoard(container, onCell, onHover, withRadar = false) {
   container.innerHTML = '';
   const add = (cls, text, row, col) => {
     const d = document.createElement('div');
@@ -363,6 +416,12 @@ function buildBoard(container, onCell, onHover) {
 
   const water = add('water', '', '2 / span 10', '2 / span 10');
   water.setAttribute('aria-hidden', 'true');
+  water.innerHTML = '<div class="caustic c1"></div><div class="caustic c2"></div><div class="sheen"></div>';
+
+  if (withRadar) {
+    const radar = add('radar', '', '2 / span 10', '2 / span 10');
+    radar.setAttribute('aria-hidden', 'true');
+  }
 
   const cells = [];
   for (let r = 0; r < SIZE; r++) {
@@ -373,6 +432,11 @@ function buildBoard(container, onCell, onHover) {
       b.className = 'cell';
       b.setAttribute('aria-label', coord(i));
       gridPlace(b, r, c);
+      // Ebene für Rauch, Blasen und Wellenringe (versetzt, damit nicht alles im Takt pulsiert)
+      const m = document.createElement('i');
+      m.className = 'm';
+      m.style.setProperty('--rd', (-((i * 0.37) % 3.2)).toFixed(2) + 's');
+      b.appendChild(m);
       b.addEventListener('click', () => onCell(i));
       if (onHover) {
         b.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') onHover(i); });
@@ -387,7 +451,7 @@ function buildBoard(container, onCell, onHover) {
 }
 
 const ownCells = buildBoard(el.ownBoard, onOwnCell, onOwnHover);
-const enemyCells = buildBoard(el.enemyBoard, onEnemyCell);
+const enemyCells = buildBoard(el.enemyBoard, onEnemyCell, null, true);
 
 /* ---------- Effekte ---------- */
 function fx(boardEl, i, type, duration = 900) {
@@ -395,6 +459,28 @@ function fx(boardEl, i, type, duration = 900) {
   const d = document.createElement('div');
   d.className = 'fx ' + type;
   gridPlace(d, rowOf(i), colOf(i));
+  if (type.startsWith('boom')) {
+    // Funken in alle Richtungen
+    for (let k = 0; k < 8; k++) {
+      const s = document.createElement('i');
+      s.className = 'spark';
+      s.style.setProperty('--a', (k * 45 + Math.random() * 30) + 'deg');
+      s.style.setProperty('--dist', (650 + Math.random() * 500) + '%');
+      d.appendChild(s);
+    }
+  } else if (type === 'splash') {
+    // Wassersäule und Tropfen nach oben
+    const col = document.createElement('i');
+    col.className = 'column';
+    d.appendChild(col);
+    for (let k = 0; k < 6; k++) {
+      const s = document.createElement('i');
+      s.className = 'drop';
+      s.style.setProperty('--a', (-150 + k * 24 + Math.random() * 10) + 'deg');
+      s.style.setProperty('--dist', (450 + Math.random() * 350) + '%');
+      d.appendChild(s);
+    }
+  }
   boardEl.appendChild(d);
   setTimeout(() => d.remove(), duration);
 }
@@ -446,7 +532,7 @@ function renderCells(cells, board, last) {
   cells.forEach((b, i) => {
     const shot = board.shots[i];
     let cls = 'cell';
-    if (SHOT_CLASS[shot]) cls += ' ' + SHOT_CLASS[shot];
+    cls += SHOT_CLASS[shot] ? ' ' + SHOT_CLASS[shot] : ' open';
     if (i === last) cls += ' last';
     if (b.className !== cls) b.className = cls;
     b.setAttribute('aria-label', coord(i) + (SHOT_LABEL[shot] || ''));
@@ -544,6 +630,7 @@ function render() {
 
   el.ownBoard.classList.toggle('placing', state.phase === 'setup');
   el.enemyBoard.classList.toggle('clickable', state.phase === 'play' && state.turn === 'player' && !state.busy);
+  el.enemyBoard.classList.toggle('scanning', state.phase === 'play');
 
   if (state.phase === 'setup') renderPicker();
   renderFleet(el.ownFleet, state.player);
