@@ -1,0 +1,90 @@
+/* Gemeinsames Design für alle Minigames: dunkel, Anthrazit, Weinrot-Akzent */
+:root {
+  color-scheme: dark;
+  --bg: #1b1c1f;
+  --surface: #25272b;
+  --surface-2: #2f3237;
+  --border: #3b3e45;
+  --text: #ebe8e4;
+  --text-dim: #a4a7ae;
+  --accent: #9e2a47;
+  --accent-hi: #c2375b;
+  --accent-soft: rgba(194, 55, 91, 0.18);
+  --ok: #4f9d75;
+  --radius: 12px;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  line-height: 1.45;
+  -webkit-tap-highlight-color: transparent;
+}
+
+a { color: var(--accent-hi); }
+
+button {
+  font: inherit;
+  color: inherit;
+  touch-action: manipulation;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+  transition: background .15s, border-color .15s, opacity .15s;
+}
+.btn:hover { border-color: #555962; }
+.btn:active { transform: translateY(1px); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn.primary { background: var(--accent); border-color: var(--accent); font-weight: 600; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-hi); border-color: var(--accent-hi); }
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  background: rgba(27, 28, 31, 0.92);
+  backdrop-filter: blur(6px);
+  border-bottom: 1px solid var(--border);
+}
+.topbar h1 { margin: 0; font-size: 1.15rem; font-weight: 650; flex: 1; }
+.topbar .back {
+  color: var(--text-dim);
+  text-decoration: none;
+  font-size: .95rem;
+  white-space: nowrap;
+}
+.topbar .back:hover { color: var(--text); }
+.icon-btn {
+  width: 44px; height: 44px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  cursor: pointer;
+}
+.icon-btn svg { width: 22px; height: 22px; stroke: var(--text); }
+
+:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }

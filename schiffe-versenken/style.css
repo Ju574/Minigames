@@ -1,0 +1,443 @@
+/* Schiffe versenken – Spielfeld, Schiffsmodelle, Animationen */
+:root {
+  --water-a: #23272d;
+  --water-b: #2a2f36;
+  --cell: rgba(255, 255, 255, 0.035);
+  --cell-line: rgba(255, 255, 255, 0.06);
+  --miss: #8f99a6;
+  --hit: #c2375b;
+  --flame-1: #ffe2a0;
+  --flame-2: #ff8a3d;
+  --sunk: #6e1d33;
+}
+
+.game {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 14px 16px 40px;
+}
+
+/* ---------- Status ---------- */
+.status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: .98rem;
+  transition: border-color .25s;
+}
+.status-dot {
+  flex: none;
+  width: 10px; height: 10px;
+  border-radius: 50%;
+  background: var(--text-dim);
+}
+.status.mine { border-color: rgba(79,157,117,.45); }
+.status.mine .status-dot { background: var(--ok); box-shadow: 0 0 0 4px rgba(79,157,117,.18); }
+.status.theirs { border-color: rgba(194,55,91,.45); }
+.status.theirs .status-dot { background: var(--accent-hi); animation: pulse 1s infinite; }
+.status.flash { animation: shake .3s; }
+@keyframes pulse { 50% { opacity: .35; } }
+@keyframes shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+
+/* ---------- Spielfelder ---------- */
+.boards { display: flex; flex-direction: column; gap: 18px; }
+.board-wrap { width: 100%; }
+.board-wrap.shake .board { animation: boardShake .45s; }
+@keyframes boardShake {
+  15% { transform: translate(-3px, 1px); }
+  35% { transform: translate(3px, -1px); }
+  55% { transform: translate(-2px, 1px); }
+  75% { transform: translate(2px, 0); }
+}
+.board-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.board-head h2 {
+  margin: 0;
+  font-size: .95rem;
+  font-weight: 600;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+
+.board {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(11, 1fr);
+  gap: 2px;
+  width: 100%;
+  max-width: 460px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.board .lbl {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  font-size: .72rem;
+  color: var(--text-dim);
+}
+
+/* Bewegtes Wasser unter den Feldern */
+.water {
+  z-index: -1;
+  border-radius: 6px;
+  background-color: var(--water-a);
+  background-image:
+    repeating-linear-gradient(115deg, transparent 0 18px, rgba(255,255,255,.025) 18px 20px, transparent 20px 38px),
+    repeating-linear-gradient(65deg, transparent 0 26px, rgba(120,140,170,.035) 26px 29px, transparent 29px 52px),
+    radial-gradient(ellipse at 30% 20%, var(--water-b), transparent 70%);
+  background-size: 200px 200px, 260px 260px, 100% 100%;
+  animation: waves 14s linear infinite;
+}
+@keyframes waves {
+  to { background-position: 200px 60px, -260px 90px, 0 0; }
+}
+
+.cell {
+  position: relative;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: var(--cell);
+  box-shadow: inset 0 0 0 1px var(--cell-line);
+  cursor: default;
+}
+.cell::before,
+.cell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  border-radius: 50%;
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* Wasser (Fehlschuss) */
+.cell.miss::after {
+  width: 34%; height: 34%;
+  border: 2px solid var(--miss);
+  background: rgba(143,153,166,.25);
+}
+.cell.auto::after { width: 16%; height: 16%; background: var(--miss); opacity: .4; }
+
+/* Treffer: brennende Stelle */
+.enemy .cell.hit { background: rgba(194,55,91,.22); }
+.cell.hit::after {
+  width: 62%; height: 62%;
+  background: radial-gradient(circle, var(--flame-1) 0 18%, var(--flame-2) 34%, var(--hit) 58%, transparent 72%);
+  animation: flicker .9s ease-in-out infinite alternate;
+}
+@keyframes flicker {
+  0%   { transform: scale(.88) rotate(0deg); opacity: .9; }
+  50%  { transform: scale(1.05) rotate(8deg); opacity: 1; }
+  100% { transform: scale(.94) rotate(-6deg); opacity: .85; }
+}
+
+/* Versenkt: Glut und Rauch */
+.enemy .cell.sunk { background: rgba(110,29,51,.35); }
+.cell.sunk::after {
+  width: 44%; height: 44%;
+  background: radial-gradient(circle, #ffb36b 0 12%, #a8324f 38%, rgba(40,30,35,.7) 62%, transparent 72%);
+  animation: ember 2.4s ease-in-out infinite alternate;
+}
+@keyframes ember { from { opacity: .55; transform: scale(.9); } to { opacity: .9; transform: scale(1.05); } }
+
+/* Zuletzt beschossenes Feld */
+.cell.last::before {
+  inset: 0;
+  border-radius: 3px;
+  box-shadow: 0 0 0 2px rgba(235,232,228,.85) inset;
+}
+
+/* Interaktion */
+.board.clickable .cell:not(.miss):not(.auto):not(.hit):not(.sunk) { cursor: crosshair; }
+@media (hover: hover) {
+  .board.clickable .cell:not(.miss):not(.auto):not(.hit):not(.sunk):hover {
+    background: rgba(194,55,91,.16);
+    box-shadow: inset 0 0 0 2px var(--accent-hi);
+  }
+}
+.board.placing .cell { cursor: pointer; }
+.cell.prev-ok { background: rgba(79,157,117,.4); }
+.cell.prev-bad { background: rgba(194,55,91,.4); }
+
+/* ---------- Schiffsmodelle ---------- */
+.ship-model {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 2px rgba(0,0,0,.55));
+}
+.ship-model svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.ship-model .hull { fill: url(#svHull); stroke: #a3a9b3; stroke-width: 2; }
+.ship-model .deck { fill: url(#svDeck); }
+.ship-model .sup { fill: url(#svSup); stroke: #c4c9d1; stroke-width: 1.2; }
+.ship-model .win { fill: #2c2f35; }
+.ship-model .accent { fill: var(--accent-hi); }
+.ship-model .turret { fill: #4a4e56; stroke: #8e939c; stroke-width: 2; }
+.ship-model .barrel { fill: #9da2ab; }
+.ship-model .funnel { fill: #3c3f46; stroke: #6e727b; stroke-width: 1.5; }
+.ship-model .funnel-in { fill: #1f2125; }
+.ship-model .heli { fill: none; stroke: #c9ccd2; stroke-width: 2.5; }
+.ship-model .heli-h { stroke: #c9ccd2; stroke-width: 3; fill: none; }
+.ship-model .tube { fill: #3c3f46; stroke: #80858e; stroke-width: 1.2; }
+.ship-model .seam { stroke: #474b53; stroke-width: 2; fill: none; }
+.ship-model .fin { stroke: #6b707a; stroke-width: 4; stroke-linecap: round; fill: none; }
+.ship-model .mast { fill: #d9dce1; }
+
+/* Schaukeln auf dem Wasser */
+.ship-model.afloat svg { animation: bob 3.4s ease-in-out infinite; animation-delay: var(--d, 0s); }
+@keyframes bob {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-1px) rotate(.4deg); }
+}
+
+/* Neu gesetzt */
+.ship-model.drop { animation: drop .32s cubic-bezier(.3,1.6,.5,1); }
+@keyframes drop {
+  from { transform: scale(1.18); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+.ship-model.picked { filter: drop-shadow(0 0 0 transparent) drop-shadow(0 0 5px var(--accent-hi)); }
+
+/* Versenkt: Schiff kippt, wird dunkel und sinkt ein Stück */
+.ship-model.wreck { animation: sink 1.1s ease-out forwards; }
+.ship-model.wreck svg { filter: grayscale(1) brightness(.45) sepia(.5) hue-rotate(-40deg) saturate(1.6); transition: filter 1s; }
+@keyframes sink {
+  0% { transform: none; opacity: 1; }
+  25% { transform: rotate(-3deg) translateY(1px); }
+  60% { transform: rotate(2deg) translateY(2px) scale(.97); }
+  100% { transform: rotate(1deg) translateY(2px) scale(.94); opacity: .9; }
+}
+
+/* Spielende: übrige Gegnerschiffe aufdecken */
+.ship-model.ghost { opacity: .5; animation: ghostIn .6s ease-out; }
+@keyframes ghostIn { from { opacity: 0; transform: translateY(4px); } to { opacity: .5; transform: none; } }
+
+/* ---------- Effekte ---------- */
+.fx {
+  position: relative;
+  z-index: 3;
+  pointer-events: none;
+}
+.fx::before, .fx::after {
+  content: "";
+  position: absolute;
+  left: 50%; top: 50%;
+  border-radius: 50%;
+}
+
+/* Granate im Anflug (Spieler) */
+.fx.incoming::before {
+  width: 30%; height: 30%;
+  margin: -15% 0 0 -15%;
+  background: radial-gradient(circle, #f2efe9 0 30%, #9aa0aa 60%, transparent 70%);
+  animation: incoming .28s ease-in forwards;
+}
+@keyframes incoming {
+  from { transform: scale(4) translateY(-60%); opacity: 0; }
+  to { transform: scale(.6); opacity: 1; }
+}
+
+/* Zielmarkierung (Gegner zielt) */
+.fx.aim::before {
+  width: 110%; height: 110%;
+  margin: -55% 0 0 -55%;
+  border: 2px solid var(--accent-hi);
+  animation: aim .42s ease-out forwards;
+}
+.fx.aim::after {
+  width: 140%; height: 2px;
+  margin: -1px 0 0 -70%;
+  border-radius: 0;
+  background: var(--accent-hi);
+  box-shadow: 0 0 0 0 transparent;
+  transform: rotate(0);
+  animation: aimLine .42s ease-out forwards;
+}
+@keyframes aim {
+  from { transform: scale(2.2); opacity: 0; }
+  60% { transform: scale(.85); opacity: 1; }
+  to { transform: scale(1); opacity: 1; }
+}
+@keyframes aimLine {
+  from { transform: rotate(90deg) scaleX(0); opacity: 0; }
+  to { transform: rotate(0) scaleX(1); opacity: .9; }
+}
+
+/* Wasserfontäne */
+.fx.splash::before, .fx.splash::after {
+  width: 40%; height: 40%;
+  margin: -20% 0 0 -20%;
+  border: 2px solid rgba(190,205,225,.9);
+  animation: ripple .7s ease-out forwards;
+}
+.fx.splash::after { animation-delay: .14s; opacity: 0; }
+@keyframes ripple {
+  from { transform: scale(.3); opacity: 1; }
+  to { transform: scale(2.6); opacity: 0; }
+}
+
+/* Explosion */
+.fx.boom::before {
+  width: 70%; height: 70%;
+  margin: -35% 0 0 -35%;
+  background: radial-gradient(circle, #fff6d8 0 15%, var(--flame-1) 25%, var(--flame-2) 45%, var(--hit) 65%, transparent 72%);
+  animation: boom .55s ease-out forwards;
+}
+.fx.boom::after {
+  width: 60%; height: 60%;
+  margin: -30% 0 0 -30%;
+  border: 3px solid rgba(255,170,90,.8);
+  animation: shock .55s ease-out forwards;
+}
+.fx.boom.big::before { animation-duration: .8s; }
+@keyframes boom {
+  0% { transform: scale(.2); opacity: 1; }
+  40% { transform: scale(1.7); opacity: 1; }
+  100% { transform: scale(2.2); opacity: 0; }
+}
+@keyframes shock {
+  from { transform: scale(.4); opacity: .9; }
+  to { transform: scale(3); opacity: 0; }
+}
+
+/* Konfetti beim Sieg */
+.confetti { position: fixed; inset: 0; pointer-events: none; z-index: 50; overflow: hidden; }
+.confetti i {
+  position: absolute;
+  top: -12px;
+  width: 8px; height: 12px;
+  border-radius: 2px;
+  animation: fall var(--t, 2s) ease-in forwards;
+  animation-delay: var(--d, 0s);
+}
+@keyframes fall {
+  to { transform: translate(var(--x, 0), 105vh) rotate(var(--r, 540deg)); opacity: .9; }
+}
+
+/* ---------- Flottenanzeige ---------- */
+.fleet { display: flex; gap: 6px; flex-wrap: wrap; }
+.fleet .mini { display: flex; gap: 2px; transition: opacity .4s; }
+.fleet .mini i { display: block; width: 7px; height: 7px; border-radius: 2px; background: #6d717b; }
+.fleet .mini.sunk i { background: var(--sunk); }
+.fleet .mini.sunk { opacity: .7; }
+
+/* ---------- Panels ---------- */
+.panel {
+  margin-top: 18px;
+  padding: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.panel .hint { margin: 0 0 12px; font-size: .88rem; color: var(--text-dim); }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+.row.end { justify-content: flex-end; }
+.row .btn { flex: 1 1 auto; }
+.wide { width: 100%; margin-top: 10px; }
+
+.ship-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.ship-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color .15s, background .15s, opacity .15s;
+}
+.ship-btn .name { font-size: .9rem; display: flex; justify-content: space-between; width: 100%; }
+.ship-btn .name .chk { color: var(--ok); font-weight: 700; visibility: hidden; }
+.ship-btn .thumb { display: block; height: 18px; filter: drop-shadow(0 1px 1px rgba(0,0,0,.5)); }
+.ship-btn .thumb svg { height: 100%; width: auto; display: block; }
+.ship-btn.selected { border-color: var(--accent-hi); background: var(--accent-soft); }
+.ship-btn.placed { opacity: .55; }
+.ship-btn.placed .chk { visibility: visible; }
+.ship-btn.placed.selected { opacity: 1; }
+
+.score { color: var(--text-dim); font-size: .9rem; margin-bottom: 10px; }
+.play-panel { display: none; }
+.play-panel .btn { width: 100%; }
+
+/* ---------- Phasen ---------- */
+.game[data-phase="setup"] .enemy { display: none; }
+.game[data-phase="setup"] .own .fleet { display: none; }
+.game[data-phase="play"] .setup-panel,
+.game[data-phase="over"] .setup-panel { display: none; }
+.game[data-phase="play"] .play-panel,
+.game[data-phase="over"] .play-panel { display: block; }
+.game[data-phase="play"] .enemy { animation: slideIn .4s ease-out; }
+@keyframes slideIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+
+/* Im Spiel auf dem Handy: eigenes Feld kleiner */
+.game[data-phase="play"] .own .board,
+.game[data-phase="over"] .own .board { max-width: 300px; }
+
+@media (min-width: 860px) {
+  .game[data-phase="play"] .boards,
+  .game[data-phase="over"] .boards { flex-direction: row; align-items: flex-start; }
+  .game[data-phase="play"] .enemy,
+  .game[data-phase="over"] .enemy { flex: 1.4; }
+  .game[data-phase="play"] .own,
+  .game[data-phase="over"] .own { flex: 1; }
+  .game[data-phase="play"] .own .board,
+  .game[data-phase="over"] .own .board { max-width: 360px; }
+  .game[data-phase="setup"] { display: grid; grid-template-columns: 460px 1fr; column-gap: 24px; align-items: start; }
+  .game[data-phase="setup"] .status { grid-column: 1 / -1; }
+  .game[data-phase="setup"] .setup-panel { margin-top: 30px; }
+}
+
+/* ---------- Dialoge ---------- */
+.dlg {
+  width: min(440px, calc(100vw - 32px));
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+}
+.dlg[open] { animation: dlgIn .28s cubic-bezier(.3,1.4,.5,1); }
+@keyframes dlgIn { from { opacity: 0; transform: scale(.9) translateY(10px); } to { opacity: 1; transform: none; } }
+.dlg::backdrop { background: rgba(0,0,0,.6); }
+.dlg h2 { margin: 0 0 12px; font-size: 1.25rem; }
+.dlg p { color: var(--text-dim); margin: 0 0 18px; }
+.dlg fieldset { border: 0; padding: 0; margin: 0 0 16px; }
+.dlg legend { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--text-dim); margin-bottom: 6px; }
+.opt { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; font-size: .95rem; cursor: pointer; }
+.opt input { margin-top: 3px; accent-color: var(--accent-hi); width: 18px; height: 18px; }
+.record { font-size: .88rem; color: var(--text-dim); margin-bottom: 14px; }
+#endTitle.win { color: var(--ok); }
+#endTitle.lose { color: var(--accent-hi); }
+
+/* Weniger Bewegung, wenn das Gerät das wünscht */
+@media (prefers-reduced-motion: reduce) {
+  .water, .ship-model.afloat svg, .cell.hit::after, .cell.sunk::after { animation: none; }
+  .fx { display: none; }
+}

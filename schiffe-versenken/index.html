@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1b1c1f">
+  <title>Schiffe versenken</title>
+  <link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/base.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="back" href="../">‹ Minigames</a>
+    <h1>Schiffe versenken</h1>
+    <button class="icon-btn" id="btnSettings" type="button" aria-label="Einstellungen">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3"/>
+        <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>
+      </svg>
+    </button>
+  </header>
+
+  <main class="game" id="game" data-phase="setup">
+    <div class="status" id="status" aria-live="polite">
+      <span class="status-dot"></span><span id="statusText">Stell deine Flotte auf.</span>
+    </div>
+
+    <div class="boards">
+      <section class="board-wrap enemy" id="enemyWrap" aria-label="Gegnerisches Feld">
+        <div class="board-head">
+          <h2>Gegner</h2>
+          <div class="fleet" id="enemyFleet"></div>
+        </div>
+        <div class="board" id="enemyBoard"></div>
+      </section>
+
+      <section class="board-wrap own" id="ownWrap" aria-label="Deine Flotte">
+        <div class="board-head">
+          <h2>Deine Flotte</h2>
+          <div class="fleet" id="ownFleet"></div>
+        </div>
+        <div class="board" id="ownBoard"></div>
+      </section>
+    </div>
+
+    <section class="panel setup-panel" id="setupPanel">
+      <p class="hint">Schiff wählen, dann aufs Feld tippen. Antippen eines gesetzten Schiffs nimmt es wieder auf. Schiffe dürfen sich nicht berühren – auch nicht über Eck.</p>
+      <div class="ship-picker" id="shipPicker"></div>
+      <div class="row">
+        <button class="btn" id="btnRotate" type="button">↻ <span id="rotateLabel">Waagerecht</span></button>
+        <button class="btn" id="btnRandom" type="button">Zufällig</button>
+        <button class="btn" id="btnClear" type="button">Leeren</button>
+      </div>
+      <button class="btn primary wide" id="btnStart" type="button" disabled>Spiel starten</button>
+    </section>
+
+    <section class="panel play-panel" id="playPanel">
+      <div class="score" id="score"></div>
+      <button class="btn" id="btnNew" type="button">Neues Spiel</button>
+    </section>
+  </main>
+
+  <dialog id="settingsDlg" class="dlg">
+    <form method="dialog">
+      <h2>Einstellungen</h2>
+      <fieldset>
+        <legend>Gegner</legend>
+        <label class="opt"><input type="radio" name="difficulty" value="leicht"> <span><b>Leicht</b> – schießt zufällig</span></label>
+        <label class="opt"><input type="radio" name="difficulty" value="normal"> <span><b>Normal</b> – sucht nach Treffern gezielt weiter</span></label>
+        <label class="opt"><input type="radio" name="difficulty" value="schwer"> <span><b>Schwer</b> – rechnet Wahrscheinlichkeiten aus</span></label>
+      </fieldset>
+      <fieldset>
+        <legend>Regeln</legend>
+        <label class="opt"><input type="checkbox" name="bonusShot"> <span>Nach einem Treffer darf man nochmal schießen</span></label>
+      </fieldset>
+      <div class="record" id="record"></div>
+      <div class="row end">
+        <button class="btn" value="reset" id="btnResetStats" type="button">Bilanz zurücksetzen</button>
+        <button class="btn primary" value="close">Fertig</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="endDlg" class="dlg">
+    <form method="dialog">
+      <h2 id="endTitle"></h2>
+      <p id="endText"></p>
+      <div class="row end">
+        <button class="btn" value="view">Feld ansehen</button>
+        <button class="btn primary" value="again">Nochmal spielen</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Gemeinsame Farbverläufe für die Schiffsmodelle -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="svHull" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#9196a0"/><stop offset="1" stop-color="#5a5e67"/>
+      </linearGradient>
+      <linearGradient id="svDeck" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#5d616a"/><stop offset="1" stop-color="#484b53"/>
+      </linearGradient>
+      <linearGradient id="svSup" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#b3b8c1"/><stop offset="1" stop-color="#7f848e"/>
+      </linearGradient>
+    </defs>
+  </svg>
+
+  <div class="confetti" id="confetti" aria-hidden="true"></div>
+
+  <script src="game.js"></script>
+</body>
+</html>
