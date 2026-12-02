@@ -28,7 +28,7 @@ const store = {
   },
 };
 
-const settings = Object.assign({ difficulty: 'normal', bonusShot: true, powerups: true }, store.get('settings', {}));
+const settings = Object.assign({ difficulty: 'normal', bonusShot: true, powerups: true, view3d: true }, store.get('settings', {}));
 const stats = Object.assign({ wins: 0, losses: 0 }, store.get('stats', {}));
 
 /* ---------- Schiffsmodelle (SVG, waagerecht gezeichnet, Bug rechts) ---------- */
@@ -306,9 +306,26 @@ const enemyCells = buildBoard(el.enemyBoard, onEnemyCell, onEnemyHover, true);
 const boardElOf = a => (a === state.me ? el.ownBoard : el.enemyBoard);
 const wrapOf = a => (a === state.me ? el.ownWrap : el.enemyWrap);
 
+/* ---------- 3D-Ansicht (view3d.js); ohne WebGL oder ohne Bibliothek bleibt es bei 2D ---------- */
+const views = { own: null, enemy: null };
+if (can3D) {
+  try {
+    views.own = new Board3D(el.ownWrap, { onCell: onOwnCell, onHover: onOwnHover });
+    views.enemy = new Board3D(el.enemyWrap, { onCell: onEnemyCell, onHover: onEnemyHover });
+  } catch (e) {
+    views.own = views.enemy = null;
+  }
+}
+const use3D = () => Boolean(views.own && views.enemy && settings.view3d);
+const viewOf = boardEl => (boardEl === el.ownBoard ? views.own : views.enemy);
+
 /* ---------- Effekte ---------- */
 function fx(boardEl, i, type, duration = 900, area = false) {
   if (REDUCED) return;
+  if (use3D()) {
+    viewOf(boardEl).effect(type, i, area);
+    return;
+  }
   const d = document.createElement('div');
   d.className = 'fx ' + type;
   if (area) gridPlaceArea(d, i); else gridPlace(d, rowOf(i), colOf(i));
@@ -369,6 +386,10 @@ async function impactSequence(boardEl, action, results) {
 
 function shake(wrap) {
   if (REDUCED) return;
+  if (use3D()) {
+    (wrap === el.ownWrap ? views.own : views.enemy).shake();
+    return;
+  }
   wrap.classList.remove('shake');
   void wrap.offsetWidth;
   wrap.classList.add('shake');
@@ -619,6 +640,26 @@ function render() {
   renderShips(el.ownBoard, me.board, 'own');
   renderShips(el.enemyBoard, foe.board, 'enemy');
   renderSonar(el.enemyBoard, me.sonarMarks);
+
+  const three = use3D();
+  el.game.classList.toggle('three', three);
+  if (views.own) {
+    views.own.setEnabled(three);
+    views.enemy.setEnabled(three);
+  }
+  if (three) {
+    const looks = (which, board) => FLEET.map((_, f) => shipLook(which, board.ships[f]));
+    views.own.update({
+      board: me.board, which: 'own', looks: looks('own', me.board), last: foe.lastShot, marks: pv.own,
+      sonar: [], phase: state.phase, selected: state.selected, radar: false, fresh: state.freshSunk,
+      clickable: state.phase === 'setup' || (canAct() && state.armed === 'repair'),
+    });
+    views.enemy.update({
+      board: foe.board, which: 'enemy', looks: looks('enemy', foe.board), last: me.lastShot, marks: pv.enemy,
+      sonar: me.sonarMarks, phase: state.phase, selected: -1, radar: state.phase === 'play', fresh: state.freshSunk,
+      clickable: canAct() && state.armed !== 'repair',
+    });
+  }
   state.freshSunk = false;
 
   el.ownBoard.classList.toggle('placing', state.phase === 'setup');
@@ -734,6 +775,7 @@ function nextUnplaced() {
 
 function clearPreview() {
   ownCells.forEach(b => b.classList.remove('prev-ok', 'prev-bad'));
+  if (views.own) views.own.setPreview(null);
 }
 
 function onOwnCell(i) {
@@ -784,6 +826,7 @@ function onOwnHover(i) {
   const ok = canPlace(board, cells);
   if (saved) placeShip(board, sel, saved.cells, saved.horiz);
   (cells || []).forEach(c => ownCells[c].classList.add(ok ? 'prev-ok' : 'prev-bad'));
+  if (views.own && cells) views.own.setPreview(cells, ok);
 }
 
 el.btnRotate.addEventListener('click', () => {
@@ -1537,6 +1580,9 @@ el.btnSettings.addEventListener('click', () => {
   const form = el.settingsDlg.querySelector('form');
   form.difficulty.value = settings.difficulty;
   form.bonusShot.checked = settings.bonusShot;
+  form.view3d.checked = Boolean(views.own) && settings.view3d;
+  form.view3d.disabled = !views.own;
+  $('note3d').hidden = Boolean(views.own);
   renderRecord();
   openDialog(el.settingsDlg);
 });
@@ -1545,6 +1591,7 @@ el.settingsDlg.addEventListener('change', () => {
   const form = el.settingsDlg.querySelector('form');
   settings.difficulty = form.difficulty.value;
   settings.bonusShot = form.bonusShot.checked;
+  if (views.own) settings.view3d = form.view3d.checked;
   store.set('settings', settings);
   render();
 });

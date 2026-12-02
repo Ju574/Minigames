@@ -7,7 +7,7 @@
   <title>Schiffe versenken</title>
   <link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="../assets/base.css">
-  <link rel="stylesheet" href="style.css?v=6">
+  <link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
   <header class="topbar">
@@ -151,6 +151,11 @@
         <label class="opt"><input type="checkbox" name="bonusShot"> <span>Nach einem Treffer darf man nochmal schießen</span></label>
         <p class="note">Regeländerungen gelten ab dem nächsten Spiel. Online gelten die Regeln von dem, der das Spiel erstellt.</p>
       </fieldset>
+      <fieldset>
+        <legend>Darstellung</legend>
+        <label class="opt"><input type="checkbox" name="view3d"> <span><b>3D-Ansicht</b> – echtes 3D-Meer mit Schiffsmodellen. Aus = schlichtere 2D-Ansicht, schont den Akku.</span></label>
+        <p class="note" id="note3d" hidden>3D wird auf diesem Gerät oder ohne Internet nicht unterstützt.</p>
+      </fieldset>
       <div class="record" id="record"></div>
       <div class="row end">
         <button class="btn" id="btnResetStats" type="button">Bilanz zurücksetzen</button>
@@ -188,8 +193,13 @@
 
   <div class="confetti" id="confetti" aria-hidden="true"></div>
 
-  <script src="engine.js?v=6"></script>
-  <script src="net.js?v=6"></script>
-  <script src="game.js?v=6"></script>
+  <!-- 3D-Grafik (Three.js r128). Fehlt sie (z. B. offline), läuft das Spiel in 2D weiter. -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"
+          integrity="sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu"
+          crossorigin="anonymous" defer></script>
+  <script src="engine.js?v=9" defer></script>
+  <script src="net.js?v=9" defer></script>
+  <script src="view3d.js?v=9" defer></script>
+  <script src="game.js?v=9" defer></script>
 </body>
 </html>

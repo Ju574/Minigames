@@ -30,8 +30,19 @@ https://ju574.github.io/Minigames/
 
 - `engine.js` – Spielregeln, Power-ups, Kisten, Computergegner (ohne Bildschirmlogik)
 - `net.js` – Online-Verbindung (Supabase-Echtzeitkanäle, nur Broadcast + Presence, keine Datenbank)
-- `game.js` – Bildschirm, Modi, Spielablauf, Animationen
+- `game.js` – Bildschirm, Modi, Spielablauf, 2D-Darstellung und -Animationen
+- `view3d.js` – 3D-Darstellung (Three.js r128 vom CDN, mit Integritäts-Prüfung): Meer-Shader,
+  Schiffsmodelle aus Grundformen, Feuer/Rauch/Explosionen, Antippen per Raycast.
+  Zeichnet nur; Eingaben gehen an dieselben Funktionen wie im 2D-Feld.
 - `style.css` – Aussehen
+
+### Schiffe versenken – 3D
+
+- Standard ist 3D; in den Einstellungen abschaltbar. Ohne WebGL oder wenn die Bibliothek nicht lädt
+  (z. B. offline), läuft automatisch die 2D-Ansicht.
+- Jedes Spielfeld hat eine eigene 3D-Fläche; gezeichnet wird nur, solange sie sichtbar ist.
+- Waagerecht wischen dreht die Kamera, senkrecht wischen scrollt die Seite.
+- Die Wellenformel steht einmal in `WAVES` und wird für Shader und schaukelnde Schiffe genutzt.
 
 ### Schiffe versenken – Regeln
 
