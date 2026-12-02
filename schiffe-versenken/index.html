@@ -7,7 +7,7 @@
   <title>Schiffe versenken</title>
   <link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="../assets/base.css">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
   <header class="topbar">
@@ -21,15 +21,73 @@
     </button>
   </header>
 
-  <main class="game" id="game" data-phase="setup">
+  <main class="game" id="game" data-phase="menu">
+
+    <!-- Modus wählen -->
+    <section class="panel menu-panel" id="menuPanel">
+      <h2>Wie willst du spielen?</h2>
+      <div class="modes">
+        <button class="mode-btn" type="button" data-mode="ai">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01M9.5 16.5h5"/></svg>
+          <span><b>Gegen den Computer</b><small>Leicht, Normal oder Schwer</small></span>
+        </button>
+        <button class="mode-btn" type="button" data-mode="local">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M3 9l2 2-2 2M21 9l-2 2 2 2"/></svg>
+          <span><b>Zu zweit an einem Handy</b><small>Abwechselnd spielen, Handy weitergeben</small></span>
+        </button>
+        <button class="mode-btn" type="button" data-mode="online" id="modeOnline">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg>
+          <span><b>Online gegen Freund</b><small id="onlineHint">Spielcode teilen, jeder am eigenen Handy</small></span>
+        </button>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="optPowerups">
+        <span class="track" aria-hidden="true"></span>
+        <span>Power-ups &amp; versteckte Kisten</span>
+      </label>
+      <details class="rules">
+        <summary>So funktionieren die Power-ups</summary>
+        <p>In jedem Meer liegen 5 versteckte Versorgungskisten. Wer eine trifft, bekommt ein zufälliges Power-up.</p>
+        <ul>
+          <li><b>Sonar</b> – zeigt, wie viele Schiffsteile in einem 3×3-Gebiet liegen. Kostet keinen Zug.</li>
+          <li><b>Torpedo</b> – läuft eine Reihe oder Spalte entlang bis zum ersten unbeschädigten Schiffsteil.</li>
+          <li><b>Streufeuer</b> – trifft 5 Felder in Kreuzform.</li>
+          <li><b>Reparatur</b> – macht einen Treffer an einem eigenen, noch schwimmenden Schiff rückgängig.</li>
+        </ul>
+        <p>Torpedo, Streufeuer und Reparatur ersetzen den Schuss in diesem Zug.</p>
+      </details>
+    </section>
+
+    <!-- Online: Spiel erstellen oder beitreten -->
+    <section class="panel lobby-panel" id="lobbyPanel">
+      <div id="lobbyStart">
+        <h2>Online spielen</h2>
+        <button class="btn primary wide" id="btnHost" type="button">Neues Spiel erstellen</button>
+        <div class="or"><span>oder Code eingeben</span></div>
+        <div class="join-row">
+          <input id="codeInput" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="z. B. K7QX2" aria-label="Spielcode">
+          <button class="btn" id="btnJoin" type="button">Beitreten</button>
+        </div>
+      </div>
+      <div id="lobbyWait" hidden>
+        <h2>Dein Spielcode</h2>
+        <div class="code" id="codeShow"></div>
+        <button class="btn wide" id="btnShare" type="button">Einladungslink teilen</button>
+      </div>
+      <p class="hint" id="lobbyStatus"></p>
+      <button class="btn ghost wide" id="btnLobbyBack" type="button">Zurück</button>
+    </section>
+
     <div class="status" id="status" aria-live="polite">
-      <span class="status-dot"></span><span id="statusText">Stell deine Flotte auf.</span>
+      <span class="status-dot"></span><span id="statusText"></span>
     </div>
+
+    <div class="powerbar" id="powerBar"></div>
 
     <div class="boards">
       <section class="board-wrap enemy" id="enemyWrap" aria-label="Gegnerisches Feld">
         <div class="board-head">
-          <h2>Gegner</h2>
+          <h2 id="enemyTitle">Gegner</h2>
           <div class="fleet" id="enemyFleet"></div>
         </div>
         <div class="board" id="enemyBoard"></div>
@@ -37,7 +95,7 @@
 
       <section class="board-wrap own" id="ownWrap" aria-label="Deine Flotte">
         <div class="board-head">
-          <h2>Deine Flotte</h2>
+          <h2 id="ownTitle">Deine Flotte</h2>
           <div class="fleet" id="ownFleet"></div>
         </div>
         <div class="board" id="ownBoard"></div>
@@ -45,6 +103,7 @@
     </div>
 
     <section class="panel setup-panel" id="setupPanel">
+      <h2 id="setupTitle">Stell deine Flotte auf</h2>
       <p class="hint">Schiff wählen, dann aufs Feld tippen. Antippen eines gesetzten Schiffs nimmt es wieder auf. Schiffe dürfen sich nicht berühren – auch nicht über Eck.</p>
       <div class="ship-picker" id="shipPicker"></div>
       <div class="row">
@@ -55,17 +114,34 @@
       <button class="btn primary wide" id="btnStart" type="button" disabled>Spiel starten</button>
     </section>
 
+    <section class="panel wait-panel" id="waitPanel">
+      <div class="spinner" aria-hidden="true"></div>
+      <p>Warte, bis dein Gegner seine Flotte aufgestellt hat …</p>
+    </section>
+
     <section class="panel play-panel" id="playPanel">
       <div class="score" id="score"></div>
-      <button class="btn" id="btnNew" type="button">Neues Spiel</button>
+      <button class="btn" id="btnMenu" type="button">Zum Menü</button>
     </section>
   </main>
+
+  <!-- Sichtschutz beim Weitergeben des Handys -->
+  <div class="handover" id="handover" hidden>
+    <div class="handover-box">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M3 9l2 2-2 2M21 9l-2 2 2 2"/></svg>
+      <h2 id="handoverTitle"></h2>
+      <p id="handoverText"></p>
+      <button class="btn primary wide" id="btnHandover" type="button">Bereit</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <dialog id="settingsDlg" class="dlg">
     <form method="dialog">
       <h2>Einstellungen</h2>
       <fieldset>
-        <legend>Gegner</legend>
+        <legend>Computer-Gegner</legend>
         <label class="opt"><input type="radio" name="difficulty" value="leicht"> <span><b>Leicht</b> – schießt zufällig</span></label>
         <label class="opt"><input type="radio" name="difficulty" value="normal"> <span><b>Normal</b> – sucht nach Treffern gezielt weiter</span></label>
         <label class="opt"><input type="radio" name="difficulty" value="schwer"> <span><b>Schwer</b> – rechnet Wahrscheinlichkeiten aus</span></label>
@@ -73,10 +149,11 @@
       <fieldset>
         <legend>Regeln</legend>
         <label class="opt"><input type="checkbox" name="bonusShot"> <span>Nach einem Treffer darf man nochmal schießen</span></label>
+        <p class="note">Regeländerungen gelten ab dem nächsten Spiel. Online gelten die Regeln von dem, der das Spiel erstellt.</p>
       </fieldset>
       <div class="record" id="record"></div>
       <div class="row end">
-        <button class="btn" value="reset" id="btnResetStats" type="button">Bilanz zurücksetzen</button>
+        <button class="btn" id="btnResetStats" type="button">Bilanz zurücksetzen</button>
         <button class="btn primary" value="close">Fertig</button>
       </div>
     </form>
@@ -86,9 +163,10 @@
     <form method="dialog">
       <h2 id="endTitle"></h2>
       <p id="endText"></p>
+      <p class="fair" id="endFair" hidden></p>
       <div class="row end">
         <button class="btn" value="view">Feld ansehen</button>
-        <button class="btn primary" value="again">Nochmal spielen</button>
+        <button class="btn primary" value="again" id="btnAgain">Nochmal spielen</button>
       </div>
     </form>
   </dialog>
@@ -110,6 +188,8 @@
 
   <div class="confetti" id="confetti" aria-hidden="true"></div>
 
-  <script src="game.js"></script>
+  <script src="engine.js?v=4"></script>
+  <script src="net.js?v=4"></script>
+  <script src="game.js?v=4"></script>
 </body>
 </html>

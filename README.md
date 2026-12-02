@@ -1,21 +1,21 @@
 # Minigames
 
 Kleine Browser-Spiele für zwischendurch. Reines HTML/CSS/JavaScript, kein Build-Schritt,
-keine Anmeldung, keine externen Dienste. Gehostet über GitHub Pages:
+keine Anmeldung. Gehostet über GitHub Pages:
 https://ju574.github.io/Minigames/
 
 ## Spiele
 
 | Spiel | Ordner | Stand |
 | --- | --- | --- |
-| Schiffe versenken | `schiffe-versenken/` | spielbar gegen den Computer (Leicht / Normal / Schwer) |
+| Schiffe versenken | `schiffe-versenken/` | gegen Computer (Leicht / Normal / Schwer), zu zweit an einem Handy, online (vorbereitet, Server fehlt noch); Power-ups |
 
 ## Aufbau
 
 - `index.html` – Startseite mit allen Spielen (neue Spiele dort als Karte eintragen)
 - `assets/base.css` – gemeinsames Design (dunkel, Anthrazit, Weinrot-Akzent)
 - `assets/icon.svg` – Favicon
-- Jedes Spiel in einem eigenen Ordner mit `index.html`, `style.css`, `game.js`
+- Jedes Spiel in einem eigenen Ordner mit eigener `index.html`
 
 ## Hinweise für die Weiterarbeit
 
@@ -23,20 +23,47 @@ https://ju574.github.io/Minigames/
 - Gespeichert wird nur lokal im Browser (`localStorage`, Präfix `minigames.<spiel>.`),
   z. B. Einstellungen und Bilanz.
 - Lokal testen: im Projektordner `python -m http.server 8080` und http://localhost:8080 öffnen.
+- Nach Änderungen an CSS/JS die Versionsnummer `?v=…` in der `index.html` des Spiels erhöhen,
+  sonst laden Handys eventuell noch die alte Datei aus dem Zwischenspeicher.
 
-### Schiffe versenken – Regeln im Spiel
+### Schiffe versenken – Dateien
+
+- `engine.js` – Spielregeln, Power-ups, Kisten, Computergegner (ohne Bildschirmlogik)
+- `net.js` – Online-Verbindung (Supabase-Echtzeitkanäle, nur Broadcast + Presence, keine Datenbank)
+- `game.js` – Bildschirm, Modi, Spielablauf, Animationen
+- `style.css` – Aussehen
+
+### Schiffe versenken – Regeln
 
 - Feld 10×10, Flotte: Schlachtschiff (5), Kreuzer (4), Fregatte (3), Zerstörer (3), U-Boot (2).
 - Schiffe dürfen sich nicht berühren, auch nicht über Eck. Rund um ein versenktes Schiff
   wird automatisch Wasser markiert.
 - Einstellbar: nach einem Treffer nochmal schießen (Standard: an).
 - Computer: *Leicht* zufällig, *Normal* Suchen + gezieltes Nachsetzen,
-  *Schwer* Wahrscheinlichkeitskarte über alle möglichen Schiffslagen.
+  *Schwer* Wahrscheinlichkeitskarte über alle möglichen Schiffslagen. Er nutzt Power-ups auch.
 
-### Schiffe versenken – Grafik
+### Power-ups
+
+- In jedem Meer liegen 5 versteckte Kisten (nur auf Wasser, das kein Schiff berührt).
+  Wer eine trifft, bekommt ein zufälliges Power-up.
+- *Sonar*: zählt unbeschädigte Schiffsteile im 3×3-Gebiet, kostet keinen Zug.
+- *Torpedo*: läuft vom näheren Rand eine Reihe/Spalte entlang bis zum ersten unbeschädigten Schiffsteil.
+- *Streufeuer*: 5 Felder in Kreuzform.
+- *Reparatur*: ein Treffer an einem eigenen, noch schwimmenden Schiff wird rückgängig gemacht.
+- Torpedo, Streufeuer und Reparatur ersetzen den Schuss; danach ist der Gegner dran.
+
+### Online-Modus
+
+- Ein Spieler erstellt ein Spiel (5-stelliger Code bzw. Einladungslink `?spiel=CODE`), der andere tritt bei.
+- Jeder behält seine Flotte auf dem eigenen Handy und beantwortet Schüsse selbst.
+  Vor Spielbeginn wird nur ein Fingerabdruck (SHA-256) der Flotte verschickt, am Ende die Flotte;
+  so lässt sich prüfen, ob fair geantwortet wurde.
+- Zum Einschalten in `net.js` bei `ONLINE.url` und `ONLINE.key` die Projekt-URL und den
+  öffentlichen Publishable-Key eines Supabase-Projekts eintragen. Leer = Online-Modus aus.
+
+### Grafik
 
 - Wasser: Lichtnetz-Textur wird beim Laden einmal per Canvas berechnet (nahtlos kachelbar)
   und danach nur per CSS-Transform verschoben – keine Bilddateien, schont den Akku.
-- Schiffe sind SVG-Modelle (`SHIP_ART` in `game.js`), Effekte (Explosion, Fontäne, Rauch,
-  Blasen, Radar) sind reine CSS-Animationen.
+- Schiffe sind SVG-Modelle (`SHIP_ART` in `game.js`), Effekte sind reine CSS-Animationen.
 - Bei „Bewegung reduzieren“ im System werden die Animationen abgeschaltet.
