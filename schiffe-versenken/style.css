@@ -1051,3 +1051,52 @@ body {
   .game.three[data-players="3"] .board-wrap.focus .board3d { aspect-ratio: 1 / 0.86; }
   .game[data-players="3"]:is([data-phase="play"], [data-phase="over"]) > .boards { gap: 10px 10px; }
 }
+
+/* ---------- Zugleiste: wer ist dran ---------- */
+.game > .turnbar { display: none; }
+.game:is([data-phase="play"], [data-phase="over"]) > .turnbar:not([hidden]) {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px;
+}
+.turn-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--surface); color: var(--text-dim); font-size: .9rem;
+}
+.turn-pill b { font-weight: 600; }
+.turn-pill.me { border-style: dashed; }
+.turn-pill.active { background: var(--accent); border-color: var(--accent-hi); color: #fff; box-shadow: 0 0 0 3px rgba(194,55,91,.25); }
+.turn-pill.active.me { background: var(--ok); border-color: var(--ok); box-shadow: 0 0 0 3px rgba(79,157,117,.25); }
+.turn-pill small { font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; opacity: .9; }
+.turn-pill.out { opacity: .45; text-decoration: line-through; }
+.turn-arrow { width: 8px; height: 8px; border-top: 2px solid var(--text-dim); border-right: 2px solid var(--text-dim); transform: rotate(45deg); opacity: .5; }
+
+/* „am Zug“-Schild am Feld des Spielers, der dran ist */
+.board-wrap.turn .board-head h2::after {
+  content: "am Zug";
+  display: inline-block;
+  width: auto; height: auto;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: .68rem;
+  letter-spacing: .04em;
+  vertical-align: middle;
+  animation: none;
+}
+.own.turn .board-head h2::after { background: var(--ok); content: "du bist dran"; }
+.board-wrap.turn .board,
+.game.three .board-wrap.turn .board3d { box-shadow: 0 0 0 2px var(--accent-hi), 0 12px 28px rgba(0,0,0,.4); }
+.own.turn .board,
+.game.three .own.turn .board3d { box-shadow: 0 0 0 2px var(--ok), 0 12px 28px rgba(0,0,0,.4); }
+
+/* Namensfeld (Lobby, zu zweit am Handy) */
+.name-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; font-size: .9rem; color: var(--text-dim); }
+.name-field[hidden] { display: none; }
+.name-field input {
+  min-height: 44px; padding: 0 14px;
+  border: 1px solid var(--border); border-radius: 10px;
+  background: var(--bg); color: var(--text); font: inherit; font-size: 1rem;
+}
+.name-field input:focus { outline: 2px solid var(--accent-hi); outline-offset: 1px; }

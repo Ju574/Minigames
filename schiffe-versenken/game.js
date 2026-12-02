@@ -28,7 +28,10 @@ const store = {
   },
 };
 
-const settings = Object.assign({ difficulty: 'normal', bonusShot: true, powerups: true, view3d: true, players: 2 }, store.get('settings', {}));
+const settings = Object.assign({ difficulty: 'normal', bonusShot: true, powerups: true, view3d: true, players: 2, name: '', localNames: [] }, store.get('settings', {}));
+
+// Spielernamen: kurz, ohne Steuerzeichen (werden immer nur als Text angezeigt)
+const cleanName = text => String(text || '').replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 16);
 const stats = Object.assign({ wins: 0, losses: 0 }, store.get('stats', {}));
 
 /* ---------- Schiffsmodelle (SVG, waagerecht gezeichnet, Bug rechts) ---------- */
@@ -198,7 +201,7 @@ const nextAlive = a => {
 };
 // Name für Texte über Spieler a, aus Sicht des Betrachters
 const nameOf = a => {
-  if (state.mode === 'local' || state.sides.length > 2) return state.sides[a].name;
+  if (state.mode !== 'ai' || state.sides.length > 2) return state.sides[a].name;
   return state.mode === 'ai' ? 'Computer' : 'Gegner';
 };
 // Oberes Feld auf einen gültigen Gegner stellen
@@ -214,6 +217,10 @@ const el = {
   menuPanel: $('menuPanel'),
   optPowerups: $('optPowerups'),
   optPlayers: $('optPlayers'),
+  turnBar: $('turnBar'),
+  nameInput: $('nameInput'),
+  setupName: $('setupName'),
+  setupNameRow: $('setupNameRow'),
   modeOnline: $('modeOnline'),
   onlineHint: $('onlineHint'),
   lobbyStart: $('lobbyStart'),
@@ -686,7 +693,8 @@ function render() {
   renderShips(el.ownBoard, me.board, 'own');
   el.ownBoard.classList.toggle('placing', state.phase === 'setup');
   el.ownBoard.classList.toggle('repairing', canAct() && state.armed === 'repair');
-  el.ownWrap.classList.toggle('turn', many && state.phase === 'play' && state.turn === state.me);
+  el.ownWrap.classList.toggle('turn', state.phase === 'play' && state.turn === state.me);
+  renderTurnBar();
   if (views.own) views.own.setEnabled(three);
   if (three) {
     views.own.update({
@@ -739,6 +747,34 @@ function render() {
     ? 'Computer: ' + { leicht: 'Leicht', normal: 'Normal', schwer: 'Schwer' }[settings.difficulty]
     : state.mode === 'local' ? 'Zu zweit' : 'Online';
   el.score.textContent = `Schüsse: ${me.shots} · Treffer: ${me.hits} · Quote: ${quote} % · ${modeName}`;
+}
+
+// Zugleiste: alle Spieler in Zugreihenfolge, wer dran ist, steht hervorgehoben da
+function renderTurnBar() {
+  const show = state.phase === 'play' || state.phase === 'over';
+  el.turnBar.hidden = !show;
+  if (!show) return;
+  el.turnBar.innerHTML = '';
+  state.sides.forEach((s, k) => {
+    const pill = document.createElement('span');
+    const active = state.phase === 'play' && k === state.turn && !s.out;
+    pill.className = 'turn-pill' + (active ? ' active' : '') + (s.out ? ' out' : '') + (k === state.me ? ' me' : '');
+    const name = document.createElement('b');
+    name.textContent = k === state.me && state.mode !== 'local' ? 'Du' : s.name;
+    pill.appendChild(name);
+    if (active) {
+      const tag = document.createElement('small');
+      tag.textContent = 'am Zug';
+      pill.appendChild(tag);
+    }
+    el.turnBar.appendChild(pill);
+    if (k < state.sides.length - 1) {
+      const arrow = document.createElement('i');
+      arrow.className = 'turn-arrow';
+      arrow.setAttribute('aria-hidden', 'true');
+      el.turnBar.appendChild(arrow);
+    }
+  });
 }
 
 // Kleines Gegnerfeld antippen = neues Ziel
@@ -800,7 +836,8 @@ function startMode(mode) {
       : [makeSide('Du', 'human'), makeSide('Computer', 'ai')];
     enterSetup(0);
   } else if (mode === 'local') {
-    state.sides = [makeSide('Spieler 1', 'human'), makeSide('Spieler 2', 'human')];
+    const names = settings.localNames || [];
+    state.sides = [makeSide(names[0] || 'Spieler 1', 'human'), makeSide(names[1] || 'Spieler 2', 'human')];
     enterSetup(0);
   } else {
     state.sides = [];
@@ -828,9 +865,14 @@ function enterSetup(sideIdx, keepText) {
   state.horiz = true;
   state.selected = nextUnplaced();
   const name = meSide().name;
-  el.setupTitle.textContent = state.mode === 'local' ? `${name}: Flotte aufstellen` : 'Stell deine Flotte auf';
+  const local = state.mode === 'local';
+  el.setupTitle.textContent = local ? `${name}: Flotte aufstellen` : 'Stell deine Flotte auf';
+  // Zu zweit an einem Handy: jeder trägt beim Aufstellen seinen Namen ein
+  el.setupNameRow.hidden = !local;
+  if (local) el.setupName.value = /^Spieler \d$/.test(name) ? '' : name;
+  if (local) el.setupName.placeholder = `Spieler ${sideIdx + 1}`;
   el.btnStart.textContent = state.mode === 'online' ? 'Bereit'
-    : state.mode === 'local' && sideIdx === 0 ? 'Fertig – weiter an Spieler 2'
+    : local && sideIdx === 0 ? 'Fertig – Handy weitergeben'
     : 'Spiel starten';
   if (!keepText) {
     setStatus(state.mode === 'local' ? `${name}, stell deine Flotte auf. Die andere Person schaut nicht hin!` : 'Stell deine Flotte auf.');
@@ -948,10 +990,14 @@ function finishSetup() {
     });
     startPlay(0);
   } else if (state.mode === 'local') {
+    side.name = cleanName(el.setupName.value) || `Spieler ${state.me + 1}`;
+    settings.localNames = state.sides.map(s => s.name);
+    store.set('settings', settings);
+    const [p1, p2] = state.sides;
     if (state.me === 0) {
-      showHandover('Spieler 2 ist dran', 'Gib das Handy an Spieler 2 zum Aufstellen der Flotte. Spieler 1 bitte nicht hinschauen.', 'Ich bin Spieler 2', () => enterSetup(1));
+      showHandover(`${p2.name} ist dran`, `Gib das Handy an ${p2.name} zum Aufstellen der Flotte. ${p1.name} bitte nicht hinschauen.`, `Ich bin ${p2.name}`, () => enterSetup(1));
     } else {
-      showHandover('Spieler 1 beginnt', 'Gib das Handy an Spieler 1. Spieler 2 bitte nicht hinschauen.', 'Ich bin Spieler 1', () => startPlay(0));
+      showHandover(`${p1.name} beginnt`, `Gib das Handy an ${p1.name}. ${p2.name} bitte nicht hinschauen.`, `Ich bin ${p1.name}`, () => startPlay(0));
     }
   } else {
     onlineReady();
@@ -1404,7 +1450,7 @@ function playAgain() {
 function newNetState(code, role, players) {
   return {
     code, role, players, link: null,
-    roster: [], seat: -1, configured: false,
+    roster: [], names: {}, seat: -1, configured: false,
     round: 1, ready: {}, myPayload: null, meReady: false, started: false, first: null,
     log: [], buffer: new Map(), pumping: false, resolving: false, waitingAct: null, sending: null,
     resultsBySeat: {}, reveals: {},
@@ -1419,6 +1465,25 @@ function showLobbyStart() {
   el.lobbyWait.hidden = true;
   lobbyStatus('');
   el.codeInput.value = '';
+  el.nameInput.value = settings.name || '';
+}
+
+el.nameInput.addEventListener('input', () => {
+  settings.name = cleanName(el.nameInput.value);
+  store.set('settings', settings);
+});
+
+// Ohne Namen geht es online nicht los
+function myOnlineName() {
+  const name = cleanName(el.nameInput.value);
+  if (!name) {
+    lobbyStatus('Bitte gib zuerst deinen Namen ein.');
+    el.nameInput.focus();
+    return '';
+  }
+  settings.name = name;
+  store.set('settings', settings);
+  return name;
 }
 
 async function openLink(code, role, players) {
@@ -1436,6 +1501,8 @@ async function openLink(code, role, players) {
 }
 
 el.btnHost.addEventListener('click', async () => {
+  const myName = myOnlineName();
+  if (!myName) return;
   const code = makeCode();
   el.btnHost.disabled = true;
   lobbyStatus('Verbinde …');
@@ -1444,6 +1511,7 @@ el.btnHost.addEventListener('click', async () => {
   if (!ok) return;
   const n = state.net;
   n.roster = [n.link.id];
+  n.names = { [n.link.id]: myName };
   n.seat = 0;
   el.lobbyStart.hidden = true;
   el.lobbyWait.hidden = false;
@@ -1453,12 +1521,16 @@ el.btnHost.addEventListener('click', async () => {
 
 function hostLobbyStatus() {
   const n = state.net;
-  lobbyStatus(`Spiel für ${n.players} Spieler – ${n.roster.length} von ${n.players} da. Schick den Code oder den Link weiter.`);
-  n.link.send({ t: 'lobby', roster: n.roster, players: n.players });
+  const names = n.roster.map(id => n.names[id]);
+  lobbyStatus(`Spiel für ${n.players} Spieler – dabei: ${names.join(', ')}. ` +
+    (n.roster.length < n.players ? 'Schick den Code oder den Link weiter.' : ''));
+  n.link.send({ t: 'lobby', roster: n.roster, names, players: n.players });
 }
 
 async function joinGame(code) {
   code = cleanCode(code);
+  const myName = myOnlineName();
+  if (!myName) return;
   if (code.length !== 5) { lobbyStatus('Der Code hat 5 Zeichen.'); return; }
   el.btnJoin.disabled = true;
   lobbyStatus('Verbinde …');
@@ -1467,7 +1539,7 @@ async function joinGame(code) {
   if (!ok) return;
   const n = state.net;
   lobbyStatus('Suche Spiel …');
-  const hello = () => n.link.send({ t: 'hello', v: ONLINE.protocol, id: n.link.id });
+  const hello = () => n.link.send({ t: 'hello', v: ONLINE.protocol, id: n.link.id, name: myName });
   hello();
   n.helloTimer = setInterval(() => { if (state.net === n && !n.configured) hello(); else clearInterval(n.helloTimer); }, 2000);
   n.joinTimer = setTimeout(() => {
@@ -1513,14 +1585,18 @@ window.addEventListener('pagehide', leaveOnline);
 
 function sendConfig() {
   const n = state.net;
-  n.link.send({ t: 'config', v: ONLINE.protocol, rules: state.rules, players: n.players, roster: n.roster });
+  n.link.send({ t: 'config', v: ONLINE.protocol, rules: state.rules, players: n.players, roster: n.roster, names: n.roster.map(id => n.names[id]) });
 }
 
 // Ersteller: Mitspieler aufnehmen, bis die Runde voll ist
-function hostAddPlayer(id) {
+function hostAddPlayer(id, rawName) {
   const n = state.net;
   if (n.roster.includes(id)) { if (n.configured) sendConfig(); return; }
   if (n.configured || n.roster.length >= n.players) { n.link.send({ t: 'full', id }); return; }
+  let name = cleanName(rawName) || `Spieler ${n.roster.length + 1}`;
+  const taken = new Set(Object.values(n.names));
+  for (let k = 2; taken.has(name); k++) name = `${cleanName(rawName).slice(0, 13) || 'Spieler'} ${k}`;
+  n.names[id] = name;
   n.roster.push(id);
   hostLobbyStatus();
   if (n.roster.length === n.players) {
@@ -1601,7 +1677,7 @@ function startOnlineSetup() {
   const n = state.net;
   clearTimeout(n.joinTimer);
   clearInterval(n.helloTimer);
-  state.sides = n.roster.map((id, k) => makeSide(k === n.seat ? 'Du' : `Spieler ${k + 1}`, k === n.seat ? 'human' : 'remote'));
+  state.sides = n.roster.map((id, k) => makeSide(n.names[id] || `Spieler ${k + 1}`, k === n.seat ? 'human' : 'remote'));
   state.me = n.seat;
   enterSetup(n.seat);
   setStatus(n.players > 2 ? 'Alle sind da! Stell deine Flotte auf und tippe auf „Bereit“.' : 'Gegner ist da! Stell deine Flotte auf und tippe auf „Bereit“.');
@@ -1619,7 +1695,7 @@ function onNetMessage(m) {
     case 'hello':
       if (n.role !== 'host') break;
       if (m.v !== ONLINE.protocol) { n.link.send({ t: 'version', id: m.id }); break; }
-      hostAddPlayer(m.id);
+      hostAddPlayer(m.id, m.name);
       break;
     case 'version':
       if (m.id === n.link.id) { lobbyStatus('Unterschiedliche Spielversionen – bitte alle die Seite neu laden.'); leaveOnline(); }
@@ -1627,7 +1703,7 @@ function onNetMessage(m) {
     case 'lobby':
       if (n.role === 'guest' && !n.configured && m.roster.includes(n.link.id)) {
         n.seenLobby = true;
-        lobbyStatus(`Verbunden – ${m.roster.length} von ${m.players} da. Warte auf weitere Mitspieler …`);
+        lobbyStatus(`Verbunden – dabei: ${(m.names || []).map(cleanName).join(', ')}. Warte auf weitere Mitspieler …`);
       }
       break;
     case 'full':
@@ -1640,6 +1716,8 @@ function onNetMessage(m) {
       n.configured = true;
       n.seat = seat;
       n.roster = m.roster;
+      n.names = {};
+      m.roster.forEach((id, k) => { n.names[id] = cleanName((m.names || [])[k]) || `Spieler ${k + 1}`; });
       n.players = m.players;
       state.rules = m.rules;
       startOnlineSetup();
@@ -1987,5 +2065,6 @@ render();
   if (!onlineAvailable()) { showToast('Online-Modus ist noch nicht eingerichtet.'); return; }
   startMode('online');
   el.codeInput.value = code;
+  if (!settings.name) { lobbyStatus('Gib deinen Namen ein und tippe auf „Beitreten“.'); el.nameInput.focus(); return; }
   joinGame(code);
 })();

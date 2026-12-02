@@ -7,7 +7,7 @@
   <title>Schiffe versenken</title>
   <link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="../assets/base.css">
-  <link rel="stylesheet" href="style.css?v=14">
+  <link rel="stylesheet" href="style.css?v=15">
 </head>
 <body>
   <header class="topbar">
@@ -69,6 +69,10 @@
     <section class="panel lobby-panel" id="lobbyPanel">
       <div id="lobbyStart">
         <h2>Online spielen</h2>
+        <label class="name-field">
+          <span>Dein Name</span>
+          <input id="nameInput" maxlength="16" autocomplete="nickname" spellcheck="false" placeholder="z. B. Alex">
+        </label>
         <button class="btn primary wide" id="btnHost" type="button">Neues Spiel erstellen</button>
         <div class="or"><span>oder Code eingeben</span></div>
         <div class="join-row">
@@ -84,6 +88,9 @@
       <p class="hint" id="lobbyStatus"></p>
       <button class="btn ghost wide" id="btnLobbyBack" type="button">Zurück</button>
     </section>
+
+    <!-- Zugleiste: alle Spieler in Zugreihenfolge, wer dran ist, ist hervorgehoben -->
+    <div class="turnbar" id="turnBar" aria-label="Zugreihenfolge"></div>
 
     <div class="status" id="status" aria-live="polite">
       <span class="status-dot"></span><span id="statusText"></span>
@@ -120,6 +127,10 @@
 
     <section class="panel setup-panel" id="setupPanel">
       <h2 id="setupTitle">Stell deine Flotte auf</h2>
+      <label class="name-field" id="setupNameRow" hidden>
+        <span>Dein Name</span>
+        <input id="setupName" maxlength="16" autocomplete="off" spellcheck="false">
+      </label>
       <p class="hint">Schiff wählen, dann aufs Feld tippen. Antippen eines gesetzten Schiffs nimmt es wieder auf. Schiffe dürfen sich nicht berühren – auch nicht über Eck.</p>
       <div class="ship-picker" id="shipPicker"></div>
       <div class="row">
@@ -213,9 +224,9 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"
           integrity="sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu"
           crossorigin="anonymous" defer></script>
-  <script src="engine.js?v=14" defer></script>
-  <script src="net.js?v=14" defer></script>
-  <script src="view3d.js?v=14" defer></script>
-  <script src="game.js?v=14" defer></script>
+  <script src="engine.js?v=15" defer></script>
+  <script src="net.js?v=15" defer></script>
+  <script src="view3d.js?v=15" defer></script>
+  <script src="game.js?v=15" defer></script>
 </body>
 </html>

@@ -13,7 +13,7 @@ const ONLINE = {
   key: 'sb_publishable_Xsp-zoluJ10qEMhVsCcguA_CAoxzP7x',
   lib: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js',
   integrity: 'sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o',
-  protocol: 2,
+  protocol: 3,
 };
 
 const onlineAvailable = () => Boolean(ONLINE.url && ONLINE.key);
