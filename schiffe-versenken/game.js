@@ -28,7 +28,7 @@ const store = {
   },
 };
 
-const settings = Object.assign({ difficulty: 'normal', bonusShot: true, powerups: true, view3d: true, players: 2, name: '', localNames: [] }, store.get('settings', {}));
+const settings = Object.assign({ difficulty: 'normal', bonusShot: true, powerups: true, view3d: true, players: 2, name: '', localNames: [], coverOwn: false }, store.get('settings', {}));
 
 // Spielernamen: kurz, ohne Steuerzeichen (werden immer nur als Text angezeigt)
 const cleanName = text => String(text || '').replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 16);
@@ -236,6 +236,10 @@ const el = {
   statusText: $('statusText'),
   powerBar: $('powerBar'),
   ownWrap: $('ownWrap'),
+  ownArea: $('ownArea'),
+  ownCover: $('ownCover'),
+  btnCover: $('btnCover'),
+  coverLabel: $('coverLabel'),
   enemyWrap: $('enemyWrap'),
   ownBoard: $('ownBoard'),
   enemyBoard: $('enemyBoard'),
@@ -350,7 +354,7 @@ const wrapOf = a => (a === state.me ? el.ownWrap : slotOf(a) >= 0 ? slots[slotOf
 const views = { own: null };
 if (can3D) {
   try {
-    views.own = new Board3D(el.ownWrap, { onCell: onOwnCell, onHover: onOwnHover });
+    views.own = new Board3D(el.ownArea, { onCell: onOwnCell, onHover: onOwnHover });
     slots.forEach((s, k) => {
       s.view = new Board3D(s.wrap, { onCell: (i, e) => onEnemyCell(i, e, k), onHover: i => onEnemyHover(i, k) });
     });
@@ -695,7 +699,16 @@ function render() {
   el.ownBoard.classList.toggle('repairing', canAct() && state.armed === 'repair');
   el.ownWrap.classList.toggle('turn', state.phase === 'play' && state.turn === state.me);
   renderTurnBar();
-  if (views.own) views.own.setEnabled(three);
+  // Eigenes Feld verdecken (Sitznachbar soll nicht mitlesen); beim Aufstellen und Reparieren offen
+  const coverable = ['play', 'over', 'wait'].includes(state.phase);
+  const covered = coverable && settings.coverOwn && state.armed !== 'repair' && !coverPeek;
+  el.btnCover.hidden = !coverable;
+  el.btnCover.setAttribute('aria-pressed', String(Boolean(settings.coverOwn)));
+  el.btnCover.classList.toggle('on', Boolean(settings.coverOwn));
+  el.coverLabel.textContent = settings.coverOwn ? 'Aufdecken' : 'Verdecken';
+  el.ownCover.hidden = !(coverable && settings.coverOwn && state.armed !== 'repair');
+  el.ownCover.classList.toggle('peek', coverPeek);
+  if (views.own) views.own.setEnabled(three && !covered);   // verdeckt: 3D nicht zeichnen, spart Akku
   if (three) {
     views.own.update({
       board: me.board, which: 'own', looks: looks('own', me.board), last: me.lastIn, marks: pv.own,
@@ -748,6 +761,27 @@ function render() {
     : state.mode === 'local' ? 'Zu zweit' : 'Online';
   el.score.textContent = `Schüsse: ${me.shots} · Treffer: ${me.hits} · Quote: ${quote} % · ${modeName}`;
 }
+
+// Eigenes Feld verdecken: Knopf schaltet um, Abdeckung gedrückt halten zeigt kurz die Flotte
+let coverPeek = false;
+el.btnCover.addEventListener('click', () => {
+  settings.coverOwn = !settings.coverOwn;
+  store.set('settings', settings);
+  coverPeek = false;
+  render();
+});
+const setPeek = on => {
+  if (coverPeek === on) return;
+  coverPeek = on;
+  render();
+};
+el.ownCover.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  try { el.ownCover.setPointerCapture(e.pointerId); } catch (err) { /* egal */ }
+  setPeek(true);
+});
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => el.ownCover.addEventListener(t, () => setPeek(false)));
+el.ownCover.addEventListener('contextmenu', e => e.preventDefault());   // langes Drücken: kein Menü
 
 // Zugleiste: alle Spieler in Zugreihenfolge, wer dran ist, steht hervorgehoben da
 function renderTurnBar() {

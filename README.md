@@ -44,6 +44,14 @@ https://ju574.github.io/Minigames/
 - Waagerecht wischen dreht die Kamera, senkrecht wischen scrollt die Seite.
 - Die Wellenformel steht einmal in `WAVES` und wird für Shader und schaukelnde Schiffe genutzt.
 
+### Bedienung
+
+- Zugleiste über den Feldern: alle Spieler in Zugreihenfolge, wer dran ist, ist hervorgehoben;
+  zusätzlich „am Zug“-Schild und farbiger Rahmen am Feld.
+- Namen: online beim Erstellen/Beitreten (Pflicht, wird im Browser gemerkt), zu zweit am Handy beim Aufstellen.
+- „Verdecken“ am eigenen Feld: Abdeckung gegen Mitlesen des Sitznachbarn; gedrückt halten = kurz ansehen.
+  Beim Aufstellen und während einer Reparatur automatisch offen. Verdeckt wird das 3D-Feld nicht gezeichnet.
+
 ### Schiffe versenken – Regeln
 
 - Feld 10×10, Flotte: Schlachtschiff (5), Kreuzer (4), Fregatte (3), Zerstörer (3), U-Boot (2).

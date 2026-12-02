@@ -1100,3 +1100,65 @@ body {
   background: var(--bg); color: var(--text); font: inherit; font-size: 1rem;
 }
 .name-field input:focus { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+
+/* ---------- Eigenes Feld verdecken ---------- */
+.own-area { position: relative; width: 100%; max-width: 470px; }
+.game .own .own-area > .board,
+.game.three .own .own-area > .board3d { max-width: none !important; }
+.game:is([data-phase="play"], [data-phase="over"]) .own .own-area { max-width: 330px; }
+@media (min-width: 860px) {
+  .game:is([data-phase="play"], [data-phase="over"]) .own .own-area { max-width: 390px; }
+}
+.game[data-players="3"] .own .own-area { max-width: none !important; }
+
+.cover-btn {
+  display: inline-flex; align-items: center; gap: 5px;
+  min-height: 30px; padding: 0 10px;
+  border: 1px solid var(--border); border-radius: 999px;
+  background: var(--surface); color: var(--text-dim);
+  font-size: .78rem; cursor: pointer;
+}
+.cover-btn[hidden] { display: none; }
+.cover-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.cover-btn .strike { display: none; }
+.cover-btn.on { color: var(--text); border-color: var(--accent); background: var(--accent-soft); }
+.cover-btn.on .strike { display: inline; }
+.game[data-players="3"] .own .cover-btn span { display: none; }   /* kleines Feld: nur Symbol */
+
+.cover {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background:
+    repeating-linear-gradient(135deg, rgba(255,255,255,.025) 0 10px, transparent 10px 20px),
+    linear-gradient(180deg, #2a2d33, #1d1f23);
+  color: var(--text);
+  text-align: center;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+  transition: opacity .15s;
+}
+.cover[hidden] { display: none; }
+.cover svg { width: 34px; height: 34px; fill: none; stroke: var(--accent-hi); stroke-width: 1.7; stroke-linejoin: round; }
+.cover b { font-size: .95rem; }
+.cover small { color: var(--text-dim); font-size: .78rem; }
+.cover.peek { opacity: .04; }
+.game[data-players="3"] .own .cover b { font-size: .75rem; }
+.game[data-players="3"] .own .cover small { font-size: .65rem; }
+.game[data-players="3"] .own .cover svg { width: 24px; height: 24px; }
+
+/* Handy, 3 Spieler: Zugleiste einzeilig, Schilder an kleinen Feldern kurz */
+@media (max-width: 600px) {
+  .game[data-players="3"]:is([data-phase="play"], [data-phase="over"]) > .turnbar:not([hidden]) { flex-wrap: nowrap; gap: 4px; overflow-x: auto; }
+  .game[data-players="3"] .turn-pill { flex: none; padding: 4px 9px; font-size: .8rem; gap: 4px; }
+  .game[data-players="3"] .turn-pill small { font-size: .6rem; }
+  .game[data-players="3"] .turn-arrow { display: none; }
+  .game[data-players="3"] .board-wrap:is(.side, .own).turn .board-head h2::after { content: "dran"; margin-left: 4px; padding: 1px 6px; font-size: .58rem; }
+}

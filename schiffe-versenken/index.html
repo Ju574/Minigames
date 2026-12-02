@@ -7,7 +7,7 @@
   <title>Schiffe versenken</title>
   <link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="../assets/base.css">
-  <link rel="stylesheet" href="style.css?v=15">
+  <link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
   <header class="topbar">
@@ -120,8 +120,20 @@
         <div class="board-head">
           <h2 id="ownTitle">Deine Flotte</h2>
           <div class="fleet" id="ownFleet"></div>
+          <button class="cover-btn" id="btnCover" type="button" aria-pressed="false" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="strike" d="M4 4l16 16"/></svg>
+            <span id="coverLabel">Verdecken</span>
+          </button>
         </div>
-        <div class="board" id="ownBoard"></div>
+        <!-- eigenes Feld; die Abdeckung schützt vor Blicken des Sitznachbarn -->
+        <div class="own-area" id="ownArea">
+          <div class="board" id="ownBoard"></div>
+          <div class="cover" id="ownCover" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+            <b>Deine Flotte ist verdeckt</b>
+            <small>Gedrückt halten zum Ansehen</small>
+          </div>
+        </div>
       </section>
     </div>
 
@@ -224,9 +236,9 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"
           integrity="sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu"
           crossorigin="anonymous" defer></script>
-  <script src="engine.js?v=15" defer></script>
-  <script src="net.js?v=15" defer></script>
-  <script src="view3d.js?v=15" defer></script>
-  <script src="game.js?v=15" defer></script>
+  <script src="engine.js?v=17" defer></script>
+  <script src="net.js?v=17" defer></script>
+  <script src="view3d.js?v=17" defer></script>
+  <script src="game.js?v=17" defer></script>
 </body>
 </html>
