@@ -657,38 +657,6 @@ body {
 }
 .seg button.active { background: var(--accent); color: #fff; font-weight: 600; }
 
-/* Gegnerwahl bei 3 Spielern */
-.foe-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
-.foe-tabs[hidden] { display: none; }
-.foe-tab {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-}
-.foe-tab .tname { font-weight: 600; font-size: .92rem; }
-.foe-tab .tinfo { color: var(--text-dim); font-size: .78rem; }
-.foe-tab.active { border-color: var(--accent-hi); background: var(--accent-soft); box-shadow: 0 0 0 2px rgba(194,55,91,.2); }
-.foe-tab.turn::after {
-  content: "";
-  position: absolute;
-  top: 10px; right: 10px;
-  width: 8px; height: 8px;
-  border-radius: 50%;
-  background: var(--accent-hi);
-  animation: pulse 1s infinite;
-}
-.foe-tab.out { opacity: .45; cursor: default; }
-.foe-tab.out .tname { text-decoration: line-through; }
-
 .rules { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); color: var(--text-dim); font-size: .9rem; }
 .rules summary { padding: 6px 0; color: var(--text); cursor: pointer; }
 .rules ul { margin: 8px 0; padding-left: 18px; }
@@ -1028,4 +996,58 @@ body {
   .power-btn.has:not(:disabled) { animation: none; }
   .cell .m { display: none; }
   .fx { display: none; }
+}
+
+/* ---------- 3 Spieler: alle Felder gleichzeitig sichtbar ---------- */
+.board-wrap[hidden] { display: none !important; }
+.game[data-players="3"]:is([data-phase="play"], [data-phase="over"]) > .boards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px 10px;
+  align-items: start;
+}
+/* Handy: Ziel groß oben, zweiter Gegner und eigene Flotte klein darunter */
+.game[data-players="3"] .board-wrap.focus { grid-column: 1 / -1; order: -1; }
+.game[data-players="3"] .board-wrap.side { order: 1; cursor: pointer; }
+.game[data-players="3"] .board-wrap.own { order: 2; }
+.game[data-players="3"] .board-wrap:is(.side, .own) .board,
+.game.three[data-players="3"] .board-wrap:is(.side, .own) .board3d { max-width: none; }
+.game[data-players="3"] .board-wrap:is(.side, .own) .board { padding: 3px 4px 4px 2px; gap: 1px; border-radius: 10px; }
+.game[data-players="3"] .board-wrap:is(.side, .own) .lbl { font-size: .5rem; }
+.game[data-players="3"] .board-wrap:is(.side, .own) .board-head { gap: 4px; margin-bottom: 6px; }
+.game[data-players="3"] .board-wrap:is(.side, .own) .board-head h2 { font-size: .74rem; letter-spacing: .03em; }
+.game[data-players="3"] .board-wrap:is(.side, .own) .fleet { gap: 3px; }
+.game[data-players="3"] .board-wrap:is(.side, .own) .fleet .mini i { width: 5px; height: 5px; }
+.game[data-players="3"] .board-wrap:is(.side, .own) .inv-chip { display: none; }
+.game[data-players="3"] .board-wrap.side:not(.out):hover .board,
+.game[data-players="3"] .board-wrap.side:not(.out):hover .board3d { box-shadow: 0 0 0 2px var(--accent); }
+.game[data-players="3"] .board-wrap.focus .board-head h2 { color: var(--text); }
+.board-wrap.out { opacity: .5; }
+.board-wrap.out.side { cursor: default; }
+.board-wrap.turn .board-head h2::after {
+  content: "";
+  display: inline-block;
+  width: 8px; height: 8px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--accent-hi);
+  vertical-align: middle;
+  animation: pulse 1s infinite;
+}
+.own.turn .board-head h2::after { background: var(--ok); }
+
+/* PC/Tablet: alle drei nebeneinander, das Ziel etwas größer */
+@media (min-width: 860px) {
+  .game[data-players="3"]:is([data-phase="play"], [data-phase="over"]) > .boards { grid-template-columns: 1.4fr 1fr 1fr; gap: 16px; }
+  .game[data-players="3"] .board-wrap.focus { grid-column: auto; }
+}
+
+/* Handy, 3 Spieler: Platz sparen, damit alle drei Felder auf einen Bildschirm passen */
+@media (max-width: 600px) {
+  .game[data-players="3"] .power-hint:not(.armed) { display: none; }
+  .game[data-players="3"] .status { min-height: 0; padding: 8px 12px; margin-bottom: 10px; font-size: .9rem; }
+  .game[data-players="3"] .powerbar { margin-bottom: 10px; }
+  .game[data-players="3"] .power-btn { min-height: 50px; padding: 5px 4px; }
+  .game.three[data-players="3"] .board-wrap.focus .board3d { aspect-ratio: 1 / 0.86; }
+  .game[data-players="3"]:is([data-phase="play"], [data-phase="over"]) > .boards { gap: 10px 10px; }
 }

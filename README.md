@@ -66,9 +66,10 @@ https://ju574.github.io/Minigames/
 ### 3 Spieler (jeder gegen jeden)
 
 - Gibt es gegen 2 Computer und online mit 3 Handys (nicht zu zweit an einem Handy).
-- Reihum ist jeder dran und wählt oben per Reiter, auf wen er schießt. Alle Schüsse sind für alle sichtbar.
+- Reihum ist jeder dran. Alle drei Felder sind gleichzeitig zu sehen: Handy – das Ziel groß oben,
+  zweiter Gegner und eigene Flotte klein darunter; PC/Tablet – alle drei nebeneinander.
+  Antippen des kleinen Gegnerfelds macht es zum Ziel. Alle Schüsse sind für alle sichtbar.
 - Wer keine Schiffe mehr hat, scheidet aus und schaut zu; die letzte Flotte gewinnt.
-- Schießen zwei andere aufeinander, zeigt das obere Feld automatisch das beschossene Brett.
 - Computer: bleibt an einem Gegner dran, solange dort angeschossene Schiffe liegen, sonst Zufall.
 
 ### Online-Modus

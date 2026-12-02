@@ -214,7 +214,6 @@ const el = {
   menuPanel: $('menuPanel'),
   optPowerups: $('optPowerups'),
   optPlayers: $('optPlayers'),
-  foeTabs: $('foeTabs'),
   modeOnline: $('modeOnline'),
   onlineHint: $('onlineHint'),
   lobbyStart: $('lobbyStart'),
@@ -322,30 +321,45 @@ function buildBoard(container, onCell, onHover, withRadar = false) {
 }
 
 const ownCells = buildBoard(el.ownBoard, onOwnCell, onOwnHover);
-const enemyCells = buildBoard(el.enemyBoard, onEnemyCell, onEnemyHover, true);
 
-// Brett von Spieler a auf dem Bildschirm (null, wenn gerade nicht zu sehen)
-const boardElOf = a => (a === state.me ? el.ownBoard : a === state.view ? el.enemyBoard : null);
-const wrapOf = a => (a === state.me ? el.ownWrap : el.enemyWrap);
+// Gegnerfelder: bei 2 Spielern eins, bei 3 Spielern zwei (alle gleichzeitig sichtbar)
+const slots = [
+  { wrap: el.enemyWrap, board: el.enemyBoard, fleet: el.enemyFleet, title: el.enemyTitle },
+  { wrap: $('enemyWrap2'), board: $('enemyBoard2'), fleet: $('enemyFleet2'), title: $('enemyTitle2') },
+];
+slots.forEach((s, k) => {
+  s.cells = buildBoard(s.board, (i, e) => onEnemyCell(i, e, k), i => onEnemyHover(i, k), true);
+  // Antippen des Kopfes eines kleinen Feldes macht es ebenfalls zum Ziel
+  s.wrap.querySelector('.board-head').addEventListener('click', () => selectSlot(k));
+});
+
+// Wer sitzt in welchem Gegnerfeld? (Reihenfolge der Plätze, ohne mich)
+const others = () => state.sides.map((s, k) => k).filter(k => k !== state.me);
+const slotOf = a => others().indexOf(a);
+const boardElOf = a => (a === state.me ? el.ownBoard : slotOf(a) >= 0 ? slots[slotOf(a)].board : null);
+const wrapOf = a => (a === state.me ? el.ownWrap : slotOf(a) >= 0 ? slots[slotOf(a)].wrap : null);
 
 /* ---------- 3D-Ansicht (view3d.js); ohne WebGL oder ohne Bibliothek bleibt es bei 2D ---------- */
-const views = { own: null, enemy: null };
+const views = { own: null };
 if (can3D) {
   try {
     views.own = new Board3D(el.ownWrap, { onCell: onOwnCell, onHover: onOwnHover });
-    views.enemy = new Board3D(el.enemyWrap, { onCell: onEnemyCell, onHover: onEnemyHover });
+    slots.forEach((s, k) => {
+      s.view = new Board3D(s.wrap, { onCell: (i, e) => onEnemyCell(i, e, k), onHover: i => onEnemyHover(i, k) });
+    });
   } catch (e) {
-    views.own = views.enemy = null;
+    views.own = null;
   }
 }
-const use3D = () => Boolean(views.own && views.enemy && settings.view3d);
-const viewOf = boardEl => (boardEl === el.ownBoard ? views.own : views.enemy);
+const use3D = () => Boolean(views.own && slots[1].view && settings.view3d);
+const viewOf = boardEl => (boardEl === el.ownBoard ? views.own : (slots.find(s => s.board === boardEl) || {}).view);
 
 /* ---------- Effekte ---------- */
 function fx(boardEl, i, type, duration = 900, area = false) {
   if (REDUCED || !boardEl) return;
   if (use3D()) {
-    viewOf(boardEl).effect(type, i, area);
+    const v = viewOf(boardEl);
+    if (v) v.effect(type, i, area);
     return;
   }
   const d = document.createElement('div');
@@ -409,7 +423,8 @@ async function impactSequence(boardEl, action, results) {
 function shake(wrap) {
   if (REDUCED) return;
   if (use3D()) {
-    (wrap === el.ownWrap ? views.own : views.enemy).shake();
+    const v = wrap === el.ownWrap ? views.own : (slots.find(s => s.wrap === wrap) || {}).view;
+    if (v) v.shake();
     return;
   }
   wrap.classList.remove('shake');
@@ -605,6 +620,7 @@ function renderPowerBar() {
   });
   axisButton.hidden = state.armed !== 'torpedo';
   axisButton.textContent = state.axis === 'row' ? '↔ Torpedo läuft waagerecht' : '↕ Torpedo läuft senkrecht';
+  powerHint.classList.toggle('armed', Boolean(state.armed));
   if (state.armed) {
     powerHint.textContent = state.pending
       ? 'Nochmal auf das markierte Ziel tippen zum Auslösen – oder ein anderes Ziel wählen.'
@@ -657,48 +673,65 @@ function render() {
   if (state.sides.length < 2 || state.phase === 'menu' || state.phase === 'lobby') return;
 
   ensureView();
-  const me = meSide(), foe = foeSide();
+  const me = meSide();
   const pv = previewMaps();
-  const sonar = me.sonarMarks.filter(m => m.target === state.view);
-  renderCells(ownCells, me.board, me.lastIn, pv.own);
-  renderCells(enemyCells, foe.board, foe.lastIn, pv.enemy);
-  renderShips(el.ownBoard, me.board, 'own');
-  renderShips(el.enemyBoard, foe.board, 'enemy');
-  renderSonar(el.enemyBoard, sonar);
-  renderFoeTabs();
-
   const three = use3D();
+  const many = state.sides.length > 2;
+  const playing = state.phase === 'play' || state.phase === 'over';
+  const looks = (which, board) => FLEET.map((_, f) => shipLook(which, board.ships[f]));
+  el.game.dataset.players = state.sides.length;
   el.game.classList.toggle('three', three);
-  if (views.own) {
-    views.own.setEnabled(three);
-    views.enemy.setEnabled(three);
-  }
+
+  renderCells(ownCells, me.board, me.lastIn, pv.own);
+  renderShips(el.ownBoard, me.board, 'own');
+  el.ownBoard.classList.toggle('placing', state.phase === 'setup');
+  el.ownBoard.classList.toggle('repairing', canAct() && state.armed === 'repair');
+  el.ownWrap.classList.toggle('turn', many && state.phase === 'play' && state.turn === state.me);
+  if (views.own) views.own.setEnabled(three);
   if (three) {
-    const looks = (which, board) => FLEET.map((_, f) => shipLook(which, board.ships[f]));
     views.own.update({
       board: me.board, which: 'own', looks: looks('own', me.board), last: me.lastIn, marks: pv.own,
       sonar: [], phase: state.phase, selected: state.selected, radar: false, fresh: state.freshSunk,
       clickable: state.phase === 'setup' || (canAct() && state.armed === 'repair'),
     });
-    views.enemy.update({
-      board: foe.board, which: 'enemy', looks: looks('enemy', foe.board), last: foe.lastIn, marks: pv.enemy,
-      sonar, phase: state.phase, selected: -1, radar: state.phase === 'play' && !foe.out, fresh: state.freshSunk,
-      clickable: canAct() && state.armed !== 'repair',
-    });
   }
-  state.freshSunk = false;
 
-  el.ownBoard.classList.toggle('placing', state.phase === 'setup');
-  el.ownBoard.classList.toggle('repairing', canAct() && state.armed === 'repair');
-  el.enemyBoard.classList.toggle('clickable', canAct() && state.armed !== 'repair');
-  el.enemyBoard.classList.toggle('scanning', state.phase === 'play');
+  // Gegnerfelder: das Ziel ist groß, ein zweiter Gegner klein daneben
+  const foes = others();
+  slots.forEach((slot, k) => {
+    const p = foes[k];
+    slot.wrap.hidden = p === undefined;
+    if (p === undefined) { if (slot.view) slot.view.setEnabled(false); return; }
+    const s = state.sides[p];
+    const isTarget = p === state.view;
+    const marks = isTarget ? pv.enemy : new Map();
+    const sonar = me.sonarMarks.filter(m => m.target === p);
+    slot.wrap.classList.toggle('focus', many && isTarget);
+    slot.wrap.classList.toggle('side', many && !isTarget);
+    slot.wrap.classList.toggle('out', s.out);
+    slot.wrap.classList.toggle('turn', state.phase === 'play' && state.turn === p);
+    renderCells(slot.cells, s.board, s.lastIn, marks);
+    renderShips(slot.board, s.board, 'enemy');
+    renderSonar(slot.board, sonar);
+    slot.board.classList.toggle('clickable', isTarget && canAct() && state.armed !== 'repair');
+    slot.board.classList.toggle('scanning', state.phase === 'play' && !s.out);
+    if (slot.view) slot.view.setEnabled(three);
+    if (three) {
+      slot.view.update({
+        board: s.board, which: 'enemy', looks: looks('enemy', s.board), last: s.lastIn, marks,
+        sonar, phase: state.phase, selected: -1, radar: state.phase === 'play' && !s.out && isTarget, fresh: state.freshSunk,
+        clickable: isTarget && canAct() && state.armed !== 'repair',
+      });
+    }
+    renderFleet(slot.fleet, s.board, state.rules.powerups && playing ? s.inv : null);
+    slot.title.textContent = nameOf(p) + (s.out ? ' – ausgeschieden' : many && isTarget && playing ? ' – Ziel' : '');
+  });
+  state.freshSunk = false;
 
   if (state.phase === 'setup') renderPicker();
   renderFleet(el.ownFleet, me.board, null);
-  renderFleet(el.enemyFleet, foe.board, state.rules.powerups && state.phase !== 'setup' ? foe.inv : null);
   renderPowerBar();
 
-  el.enemyTitle.textContent = nameOf(state.view) + (foe.out ? ' (ausgeschieden)' : '');
   el.ownTitle.textContent = state.mode === 'local' ? `Deine Flotte (${me.name})` : 'Deine Flotte' + (me.out ? ' (versenkt)' : '');
 
   const quote = me.shots ? Math.round((me.hits / me.shots) * 100) : 0;
@@ -708,28 +741,14 @@ function render() {
   el.score.textContent = `Schüsse: ${me.shots} · Treffer: ${me.hits} · Quote: ${quote} % · ${modeName}`;
 }
 
-// Reiter zur Gegnerwahl (nur bei 3 Spielern)
-function renderFoeTabs() {
-  const others = state.sides.map((s, k) => k).filter(k => k !== state.me);
-  const show = others.length > 1 && state.phase !== 'setup' && state.phase !== 'wait';
-  el.foeTabs.hidden = !show;
-  if (!show) return;
-  el.foeTabs.innerHTML = '';
-  others.forEach(k => {
-    const s = state.sides[k];
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'foe-tab' + (k === state.view ? ' active' : '') + (s.out ? ' out' : '') + (k === state.turn && state.phase === 'play' ? ' turn' : '');
-    const left = s.board.ships.filter(x => !x || !x.sunk).length;
-    b.innerHTML = `<span class="tname">${s.name}</span><span class="tinfo">${s.out ? 'ausgeschieden' : plural(left, 'Schiff', 'Schiffe')}</span>`;
-    b.addEventListener('click', () => {
-      if (s.out || state.view === k) return;
-      state.view = k;
-      state.pending = null;
-      render();
-    });
-    el.foeTabs.appendChild(b);
-  });
+// Kleines Gegnerfeld antippen = neues Ziel
+function selectSlot(k) {
+  const p = others()[k];
+  if (p === undefined || p === state.view || state.sides[p].out || state.phase !== 'play') return false;
+  state.view = p;
+  state.pending = null;
+  render();
+  return true;
 }
 
 /* ---------- Menü ---------- */
@@ -969,7 +988,6 @@ function startPlay(first) {
   state.armed = null;
   state.pending = null;
   state.lastFoeText = '';
-  state.myTarget = -1;
   state.sides.forEach(s => {
     s.shots = 0;
     s.hits = 0;
@@ -990,7 +1008,7 @@ function startPlay(first) {
   if (state.sides[first].kind === 'ai') scheduleAi(T.between + 300);
 }
 
-const targetHint = () => (foesOf(state.me).length > 1 ? ' Oben wählst du, auf wen du schießt.' : '');
+const targetHint = () => (foesOf(state.me).length > 1 ? ' Ziel wechseln: kleines Feld antippen.' : '');
 
 function actionFor(type, i) {
   const board = foeSide().board;
@@ -1008,12 +1026,14 @@ function armPowerup(id) {
   render();
 }
 
-function onEnemyHover(i) {
-  state.hover = i;
+function onEnemyHover(i, k = 0) {
+  // Vorschau nur auf dem Feld des aktuellen Ziels
+  state.hover = others()[k] === state.view ? i : -1;
   if (state.armed && state.armed !== 'repair' && canAct()) render();
 }
 
-function onEnemyCell(i, e) {
+function onEnemyCell(i, e, k = 0) {
+  if (others()[k] !== state.view) { selectSlot(k); return; }   // kleines Feld: erst zum Ziel machen
   if (!canAct()) return;
   if (state.armed && state.armed !== 'repair') {
     const action = actionFor(state.armed, i);
@@ -1025,12 +1045,10 @@ function onEnemyCell(i, e) {
       render();
       return;
     }
-    state.myTarget = state.view;
     submitMove(state.me, action);
     return;
   }
   if (foeSide().board.shots[i] !== NONE) return;
-  state.myTarget = state.view;
   submitMove(state.me, { type: 'shot', i, target: state.view });
 }
 
@@ -1051,10 +1069,7 @@ async function applyMove(a, action, resolve) {
   if (action.type === 'leave') { applyLeave(a); return; }
   if (action.type === 'repair') { await applyRepair(a, action.i); return; }
 
-  const d = action.target;
   if (action.type !== 'shot') atk.inv[action.type] = Math.max(0, atk.inv[action.type] - 1);
-  // Schießen zwei andere aufeinander, zeigt das obere Feld das beschossene Brett
-  if (d !== state.me) state.view = d;
   render();
 
   await preFx(a, action);
@@ -1192,7 +1207,6 @@ const aiDelay = () => (meSide().out ? Math.round(T.between / 2) : T.between);
 function continueTurn(a) {
   const side = state.sides[a];
   state.busy = side.kind === 'ai';
-  if (a === state.me && state.myTarget >= 0 && foesOf(a).includes(state.myTarget)) state.view = state.myTarget;
   render();
   if (side.kind === 'ai') scheduleAi(aiDelay());
 }
@@ -1224,7 +1238,6 @@ function passTurn(a, text, foeText) {
   }
 
   const mineNext = next === state.me;
-  if (mineNext && state.myTarget >= 0 && foesOf(state.me).includes(state.myTarget)) state.view = state.myTarget;
   setStatus(text + (mineNext ? ' Du bist dran.' + targetHint() : ` ${nameOf(next)} ist dran …`), mineNext ? 'mine' : 'theirs');
   state.busy = false;
   render();

@@ -7,7 +7,7 @@
   <title>Schiffe versenken</title>
   <link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="../assets/base.css">
-  <link rel="stylesheet" href="style.css?v=12">
+  <link rel="stylesheet" href="style.css?v=14">
 </head>
 <body>
   <header class="topbar">
@@ -93,12 +93,20 @@
 
     <div class="boards">
       <section class="board-wrap enemy" id="enemyWrap" aria-label="Gegnerisches Feld">
-        <div class="foe-tabs" id="foeTabs" hidden></div>
         <div class="board-head">
           <h2 id="enemyTitle">Gegner</h2>
           <div class="fleet" id="enemyFleet"></div>
         </div>
         <div class="board" id="enemyBoard"></div>
+      </section>
+
+      <!-- nur bei 3 Spielern: zweiter Gegner -->
+      <section class="board-wrap enemy" id="enemyWrap2" aria-label="Zweites gegnerisches Feld" hidden>
+        <div class="board-head">
+          <h2 id="enemyTitle2">Gegner</h2>
+          <div class="fleet" id="enemyFleet2"></div>
+        </div>
+        <div class="board" id="enemyBoard2"></div>
       </section>
 
       <section class="board-wrap own" id="ownWrap" aria-label="Deine Flotte">
@@ -205,9 +213,9 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"
           integrity="sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu"
           crossorigin="anonymous" defer></script>
-  <script src="engine.js?v=12" defer></script>
-  <script src="net.js?v=12" defer></script>
-  <script src="view3d.js?v=12" defer></script>
-  <script src="game.js?v=12" defer></script>
+  <script src="engine.js?v=14" defer></script>
+  <script src="net.js?v=14" defer></script>
+  <script src="view3d.js?v=14" defer></script>
+  <script src="game.js?v=14" defer></script>
 </body>
 </html>
