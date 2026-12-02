@@ -404,6 +404,10 @@ function fleetPayload(board) {
   return { s: board.ships.map(s => s.cells), c: board.crateList.slice(), salt };
 }
 
+// Fester Text für den Fingerabdruck – unabhängig davon, in welcher Reihenfolge der Server die Felder weitergibt
+const fleetText = p => JSON.stringify([p.s, p.c, p.salt]);
+const fleetCommit = p => sha256Hex(fleetText(p));
+
 async function sha256Hex(text) {
   if (!window.crypto || !crypto.subtle) return '';
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -412,8 +416,8 @@ async function sha256Hex(text) {
 
 // Prüft, ob die Antworten des Gegners zu seiner aufgedeckten Flotte passen
 async function verifyFleet(payload, commit, log) {
-  if (!payload || !commit) return false;
-  const hash = await sha256Hex(JSON.stringify(payload));
+  if (!payload || !commit || !Array.isArray(payload.s) || !Array.isArray(payload.c)) return false;
+  const hash = await fleetCommit(payload);
   if (!hash || hash !== commit) return false;
   const shipAt = new Set(payload.s.flat());
   const crates = new Set(payload.c);

@@ -9,8 +9,8 @@
 const ONLINE = {
   // Öffentliche Projektdaten (für Browser-Apps vorgesehen, kein Geheimnis).
   // Leer = Online-Modus ist ausgeschaltet.
-  url: '',
-  key: '',
+  url: 'https://hrbwjyosaebdmymbjwqb.supabase.co',
+  key: 'sb_publishable_Xsp-zoluJ10qEMhVsCcguA_CAoxzP7x',
   lib: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js',
   integrity: 'sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o',
   protocol: 1,
@@ -71,14 +71,16 @@ class OnlineLink {
 
     await new Promise((resolve, reject) => {
       let settled = false;
-      const timer = setTimeout(() => { if (!settled) { settled = true; reject(new Error('Zeitüberschreitung')); } }, 12000);
+      // Fehlversuche sind bei wackligem Netz normal – die Bibliothek verbindet sich selbst neu.
+      // Erst wenn es nach 20 Sekunden immer noch nicht klappt, aufgeben.
+      const timer = setTimeout(() => { if (!settled) { settled = true; reject(new Error('Zeitüberschreitung')); } }, 20000);
       this.channel.subscribe(async status => {
         if (status === 'SUBSCRIBED') {
           await this.channel.track({ role: this.role });
           if (!settled) { settled = true; clearTimeout(timer); resolve(); }
+          else this.on.status('ok');
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-          if (!settled) { settled = true; clearTimeout(timer); reject(new Error(status)); }
-          else this.on.status('error');
+          if (settled) this.on.status('error');
         } else if (status === 'CLOSED') {
           this.on.status('closed');
         }

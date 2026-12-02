@@ -8,7 +8,7 @@ https://ju574.github.io/Minigames/
 
 | Spiel | Ordner | Stand |
 | --- | --- | --- |
-| Schiffe versenken | `schiffe-versenken/` | gegen Computer (Leicht / Normal / Schwer), zu zweit an einem Handy, online (vorbereitet, Server fehlt noch); Power-ups |
+| Schiffe versenken | `schiffe-versenken/` | gegen Computer (Leicht / Normal / Schwer), zu zweit an einem Handy, online; Power-ups |
 
 ## Aufbau
 
@@ -58,8 +58,10 @@ https://ju574.github.io/Minigames/
 - Jeder behält seine Flotte auf dem eigenen Handy und beantwortet Schüsse selbst.
   Vor Spielbeginn wird nur ein Fingerabdruck (SHA-256) der Flotte verschickt, am Ende die Flotte;
   so lässt sich prüfen, ob fair geantwortet wurde.
-- Zum Einschalten in `net.js` bei `ONLINE.url` und `ONLINE.key` die Projekt-URL und den
-  öffentlichen Publishable-Key eines Supabase-Projekts eintragen. Leer = Online-Modus aus.
+- Server: Supabase-Projekt, nur Realtime (Broadcast + Presence), keine Tabellen. URL und
+  öffentlicher Publishable-Key stehen in `net.js` (`ONLINE.url`, `ONLINE.key`); leer = Online-Modus aus.
+- Der Server gibt die Felder einer Nachricht in anderer Reihenfolge weiter – der Flotten-Fingerabdruck
+  wird deshalb über einen festen Text berechnet (`fleetText` in `engine.js`).
 
 ### Grafik
 

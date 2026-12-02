@@ -1328,7 +1328,9 @@ function onNetPeers(peers) {
 }
 
 function onNetStatus(status) {
-  if (status === 'error' && state.net) showToast('Verbindung unterbrochen – versuche neu zu verbinden …', 4000);
+  if (!state.net) return;
+  if (status === 'error') showToast('Verbindung unterbrochen – versuche neu zu verbinden …', 4000);
+  else if (status === 'ok') showToast('Wieder verbunden.');
 }
 
 function startOnlineSetup() {
@@ -1392,7 +1394,7 @@ async function onlineReady() {
   const n = state.net;
   if (!n) return;
   n.myPayload = fleetPayload(meSide().board);
-  const commit = await sha256Hex(JSON.stringify(n.myPayload));
+  const commit = await fleetCommit(n.myPayload);
   n.meReady = true;
   state.phase = 'wait';
   setStatus('Bereit! Warte auf deinen Gegner …');
