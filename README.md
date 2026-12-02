@@ -63,12 +63,28 @@ https://ju574.github.io/Minigames/
 - *Reparatur*: ein Treffer an einem eigenen, noch schwimmenden Schiff wird rückgängig gemacht.
 - Torpedo, Streufeuer und Reparatur ersetzen den Schuss; danach ist der Gegner dran.
 
+### 3 Spieler (jeder gegen jeden)
+
+- Gibt es gegen 2 Computer und online mit 3 Handys (nicht zu zweit an einem Handy).
+- Reihum ist jeder dran und wählt oben per Reiter, auf wen er schießt. Alle Schüsse sind für alle sichtbar.
+- Wer keine Schiffe mehr hat, scheidet aus und schaut zu; die letzte Flotte gewinnt.
+- Schießen zwei andere aufeinander, zeigt das obere Feld automatisch das beschossene Brett.
+- Computer: bleibt an einem Gegner dran, solange dort angeschossene Schiffe liegen, sonst Zufall.
+
 ### Online-Modus
 
-- Ein Spieler erstellt ein Spiel (5-stelliger Code bzw. Einladungslink `?spiel=CODE`), der andere tritt bei.
+- Ein Spieler erstellt ein Spiel für 2 oder 3 (5-stelliger Code bzw. Einladungslink `?spiel=CODE`),
+  die anderen treten bei. Plätze: Ersteller = 0, dann in Beitrittsreihenfolge.
+- Zug-Protokoll (Version 2): Jeder Zug hat eine laufende Nummer und wird auf allen Handys in gleicher
+  Reihenfolge abgespielt. Der Angreifer schickt `act`, nur der Beschossene wertet mit seiner geheimen
+  Flotte aus und verteilt das Ergebnis als `rec`. Fehlt jemandem ein Zug, fordert er ihn mit `need` an;
+  `tick` meldet regelmäßig den eigenen Stand. Verlorene Nachrichten werden so nachgeholt.
+- Verlässt bei 3 Spielern jemand das Spiel, verteilt der Ersteller das als Zug („leave“) – die anderen
+  spielen weiter. Bei 2 Spielern oder wenn der Ersteller geht, endet das Spiel.
 - Jeder behält seine Flotte auf dem eigenen Handy und beantwortet Schüsse selbst.
-  Vor Spielbeginn wird nur ein Fingerabdruck (SHA-256) der Flotte verschickt, am Ende die Flotte;
-  so lässt sich prüfen, ob fair geantwortet wurde.
+  Vor Spielbeginn wird nur ein Fingerabdruck (SHA-256) der Flotte verschickt (der Ersteller schickt alle
+  Fingerabdrücke zusätzlich mit dem Startsignal), am Ende die Flotte; so lässt sich prüfen, ob fair
+  geantwortet wurde.
 - Server: Supabase-Projekt, nur Realtime (Broadcast + Presence), keine Tabellen. URL und
   öffentlicher Publishable-Key stehen in `net.js` (`ONLINE.url`, `ONLINE.key`); leer = Online-Modus aus.
 - Der Server gibt die Felder einer Nachricht in anderer Reihenfolge weiter – der Flotten-Fingerabdruck

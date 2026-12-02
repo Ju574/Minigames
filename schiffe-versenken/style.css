@@ -642,6 +642,53 @@ body {
 .switch input:checked + .track::after { transform: translateX(20px); background: #fff; }
 .switch input:focus-visible + .track { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
 
+/* Spieleranzahl */
+.players-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 6px; font-size: .95rem; flex-wrap: wrap; }
+.seg { display: inline-flex; padding: 3px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+.seg button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: .85rem;
+  cursor: pointer;
+}
+.seg button.active { background: var(--accent); color: #fff; font-weight: 600; }
+
+/* Gegnerwahl bei 3 Spielern */
+.foe-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.foe-tabs[hidden] { display: none; }
+.foe-tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.foe-tab .tname { font-weight: 600; font-size: .92rem; }
+.foe-tab .tinfo { color: var(--text-dim); font-size: .78rem; }
+.foe-tab.active { border-color: var(--accent-hi); background: var(--accent-soft); box-shadow: 0 0 0 2px rgba(194,55,91,.2); }
+.foe-tab.turn::after {
+  content: "";
+  position: absolute;
+  top: 10px; right: 10px;
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--accent-hi);
+  animation: pulse 1s infinite;
+}
+.foe-tab.out { opacity: .45; cursor: default; }
+.foe-tab.out .tname { text-decoration: line-through; }
+
 .rules { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); color: var(--text-dim); font-size: .9rem; }
 .rules summary { padding: 6px 0; color: var(--text); cursor: pointer; }
 .rules ul { margin: 8px 0; padding-left: 18px; }

@@ -28,7 +28,7 @@ const store = {
   },
 };
 
-const settings = Object.assign({ difficulty: 'normal', bonusShot: true, powerups: true, view3d: true }, store.get('settings', {}));
+const settings = Object.assign({ difficulty: 'normal', bonusShot: true, powerups: true, view3d: true, players: 2 }, store.get('settings', {}));
 const stats = Object.assign({ wins: 0, losses: 0 }, store.get('stats', {}));
 
 /* ---------- Schiffsmodelle (SVG, waagerecht gezeichnet, Bug rechts) ---------- */
@@ -154,8 +154,9 @@ if (causticUrl) document.documentElement.style.setProperty('--caustic', `url(${c
 const state = {
   mode: null,          // ai | local | online
   phase: 'menu',       // menu | lobby | setup | wait | play | over
-  sides: [],           // [0] und [1]; online ist [0] immer man selbst
-  me: 0,               // wessen Sicht gezeigt wird (zu zweit: wer gerade am Handy ist)
+  sides: [],           // 2 oder 3 Spieler; online in Platz-Reihenfolge (Ersteller = 0)
+  me: 0,               // wessen Sicht gezeigt wird (zu zweit am Handy: wer gerade dran ist)
+  view: 1,             // welcher Gegner im oberen Feld zu sehen ist (= Ziel beim eigenen Zug)
   turn: 0,             // wer am Zug ist
   busy: false,
   gameId: 0,           // verhindert, dass alte, verzögerte Abläufe in ein neues Spiel feuern
@@ -174,19 +175,37 @@ const state = {
 function makeSide(name, kind) {
   return {
     name, kind,                 // kind: human | ai | remote
-    board: createBoard(),       // online beim Gegner: nur das, was man über sein Feld weiß
+    board: createBoard(),       // online bei anderen: nur das, was man über ihr Feld weiß
     inv: emptyInventory(),
     shots: 0, hits: 0,
-    lastShot: -1,
-    sonarMarks: [],
-    mem: kind === 'ai' ? createAiMemory() : null,
+    lastIn: -1,                 // zuletzt beschossenes Feld auf diesem Brett
+    sonarMarks: [],             // eigene Sonar-Ergebnisse {target, i, count}
+    mem: {},                    // Computer: Gedächtnis je Ziel
+    out: false,                 // ausgeschieden
   };
 }
 
 const meSide = () => state.sides[state.me];
-const foeSide = () => state.sides[1 - state.me];
-// Name für Texte über Seite a, aus Sicht der anderen Seite
-const nameOf = a => (state.mode === 'local' ? state.sides[a].name : state.mode === 'ai' ? 'Computer' : 'Gegner');
+const foeSide = () => state.sides[state.view];
+const alive = () => state.sides.map((s, k) => k).filter(k => !state.sides[k].out);
+const foesOf = a => alive().filter(k => k !== a);
+const nextAlive = a => {
+  for (let k = 1; k <= state.sides.length; k++) {
+    const j = (a + k) % state.sides.length;
+    if (!state.sides[j].out) return j;
+  }
+  return a;
+};
+// Name für Texte über Spieler a, aus Sicht des Betrachters
+const nameOf = a => {
+  if (state.mode === 'local' || state.sides.length > 2) return state.sides[a].name;
+  return state.mode === 'ai' ? 'Computer' : 'Gegner';
+};
+// Oberes Feld auf einen gültigen Gegner stellen
+function ensureView() {
+  const foes = foesOf(state.me);
+  if (!foes.includes(state.view)) state.view = foes.length ? foes[0] : (state.me + 1) % state.sides.length;
+}
 
 /* ---------- DOM ---------- */
 const $ = id => document.getElementById(id);
@@ -194,6 +213,8 @@ const el = {
   game: $('game'),
   menuPanel: $('menuPanel'),
   optPowerups: $('optPowerups'),
+  optPlayers: $('optPlayers'),
+  foeTabs: $('foeTabs'),
   modeOnline: $('modeOnline'),
   onlineHint: $('onlineHint'),
   lobbyStart: $('lobbyStart'),
@@ -303,7 +324,8 @@ function buildBoard(container, onCell, onHover, withRadar = false) {
 const ownCells = buildBoard(el.ownBoard, onOwnCell, onOwnHover);
 const enemyCells = buildBoard(el.enemyBoard, onEnemyCell, onEnemyHover, true);
 
-const boardElOf = a => (a === state.me ? el.ownBoard : el.enemyBoard);
+// Brett von Spieler a auf dem Bildschirm (null, wenn gerade nicht zu sehen)
+const boardElOf = a => (a === state.me ? el.ownBoard : a === state.view ? el.enemyBoard : null);
 const wrapOf = a => (a === state.me ? el.ownWrap : el.enemyWrap);
 
 /* ---------- 3D-Ansicht (view3d.js); ohne WebGL oder ohne Bibliothek bleibt es bei 2D ---------- */
@@ -321,7 +343,7 @@ const viewOf = boardEl => (boardEl === el.ownBoard ? views.own : views.enemy);
 
 /* ---------- Effekte ---------- */
 function fx(boardEl, i, type, duration = 900, area = false) {
-  if (REDUCED) return;
+  if (REDUCED || !boardEl) return;
   if (use3D()) {
     viewOf(boardEl).effect(type, i, area);
     return;
@@ -608,7 +630,8 @@ function flashStatus(text) {
 
 function canAct() {
   return state.phase === 'play' && !state.busy && state.turn === state.me &&
-         meSide().kind === 'human' && !state.handoverFn;
+         meSide().kind === 'human' && !meSide().out && !state.handoverFn &&
+         state.view !== state.me && !foeSide().out;
 }
 
 const effectCells = action =>
@@ -631,15 +654,18 @@ function previewMaps() {
 function render() {
   el.game.dataset.phase = state.phase;
   el.game.dataset.mode = state.mode || '';
-  if (state.sides.length !== 2 || state.phase === 'menu' || state.phase === 'lobby') return;
+  if (state.sides.length < 2 || state.phase === 'menu' || state.phase === 'lobby') return;
 
+  ensureView();
   const me = meSide(), foe = foeSide();
   const pv = previewMaps();
-  renderCells(ownCells, me.board, foe.lastShot, pv.own);
-  renderCells(enemyCells, foe.board, me.lastShot, pv.enemy);
+  const sonar = me.sonarMarks.filter(m => m.target === state.view);
+  renderCells(ownCells, me.board, me.lastIn, pv.own);
+  renderCells(enemyCells, foe.board, foe.lastIn, pv.enemy);
   renderShips(el.ownBoard, me.board, 'own');
   renderShips(el.enemyBoard, foe.board, 'enemy');
-  renderSonar(el.enemyBoard, me.sonarMarks);
+  renderSonar(el.enemyBoard, sonar);
+  renderFoeTabs();
 
   const three = use3D();
   el.game.classList.toggle('three', three);
@@ -650,13 +676,13 @@ function render() {
   if (three) {
     const looks = (which, board) => FLEET.map((_, f) => shipLook(which, board.ships[f]));
     views.own.update({
-      board: me.board, which: 'own', looks: looks('own', me.board), last: foe.lastShot, marks: pv.own,
+      board: me.board, which: 'own', looks: looks('own', me.board), last: me.lastIn, marks: pv.own,
       sonar: [], phase: state.phase, selected: state.selected, radar: false, fresh: state.freshSunk,
       clickable: state.phase === 'setup' || (canAct() && state.armed === 'repair'),
     });
     views.enemy.update({
-      board: foe.board, which: 'enemy', looks: looks('enemy', foe.board), last: me.lastShot, marks: pv.enemy,
-      sonar: me.sonarMarks, phase: state.phase, selected: -1, radar: state.phase === 'play', fresh: state.freshSunk,
+      board: foe.board, which: 'enemy', looks: looks('enemy', foe.board), last: foe.lastIn, marks: pv.enemy,
+      sonar, phase: state.phase, selected: -1, radar: state.phase === 'play' && !foe.out, fresh: state.freshSunk,
       clickable: canAct() && state.armed !== 'repair',
     });
   }
@@ -672,19 +698,44 @@ function render() {
   renderFleet(el.enemyFleet, foe.board, state.rules.powerups && state.phase !== 'setup' ? foe.inv : null);
   renderPowerBar();
 
-  el.enemyTitle.textContent = state.mode === 'local' ? foe.name : state.mode === 'ai' ? 'Computer' : 'Gegner';
-  el.ownTitle.textContent = state.mode === 'local' ? `Deine Flotte (${me.name})` : 'Deine Flotte';
+  el.enemyTitle.textContent = nameOf(state.view) + (foe.out ? ' (ausgeschieden)' : '');
+  el.ownTitle.textContent = state.mode === 'local' ? `Deine Flotte (${me.name})` : 'Deine Flotte' + (me.out ? ' (versenkt)' : '');
 
   const quote = me.shots ? Math.round((me.hits / me.shots) * 100) : 0;
   const modeName = state.mode === 'ai'
-    ? 'Gegner: ' + { leicht: 'Leicht', normal: 'Normal', schwer: 'Schwer' }[settings.difficulty]
+    ? 'Computer: ' + { leicht: 'Leicht', normal: 'Normal', schwer: 'Schwer' }[settings.difficulty]
     : state.mode === 'local' ? 'Zu zweit' : 'Online';
   el.score.textContent = `Schüsse: ${me.shots} · Treffer: ${me.hits} · Quote: ${quote} % · ${modeName}`;
+}
+
+// Reiter zur Gegnerwahl (nur bei 3 Spielern)
+function renderFoeTabs() {
+  const others = state.sides.map((s, k) => k).filter(k => k !== state.me);
+  const show = others.length > 1 && state.phase !== 'setup' && state.phase !== 'wait';
+  el.foeTabs.hidden = !show;
+  if (!show) return;
+  el.foeTabs.innerHTML = '';
+  others.forEach(k => {
+    const s = state.sides[k];
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'foe-tab' + (k === state.view ? ' active' : '') + (s.out ? ' out' : '') + (k === state.turn && state.phase === 'play' ? ' turn' : '');
+    const left = s.board.ships.filter(x => !x || !x.sunk).length;
+    b.innerHTML = `<span class="tname">${s.name}</span><span class="tinfo">${s.out ? 'ausgeschieden' : plural(left, 'Schiff', 'Schiffe')}</span>`;
+    b.addEventListener('click', () => {
+      if (s.out || state.view === k) return;
+      state.view = k;
+      state.pending = null;
+      render();
+    });
+    el.foeTabs.appendChild(b);
+  });
 }
 
 /* ---------- Menü ---------- */
 function renderMenu() {
   el.optPowerups.checked = settings.powerups;
+  el.optPlayers.querySelectorAll('button').forEach(b => b.classList.toggle('active', Number(b.dataset.n) === settings.players));
   const ok = onlineAvailable();
   el.modeOnline.classList.toggle('off', !ok);
   el.onlineHint.textContent = ok ? 'Spielcode teilen, jeder am eigenen Handy' : 'Kommt bald – Server wird noch eingerichtet';
@@ -709,22 +760,31 @@ el.optPowerups.addEventListener('change', () => {
   store.set('settings', settings);
 });
 
+el.optPlayers.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+  settings.players = Number(b.dataset.n);
+  store.set('settings', settings);
+  renderMenu();
+}));
+
 function startMode(mode) {
   if (mode === 'online' && !onlineAvailable()) {
     showToast('Online-Modus ist noch nicht eingerichtet.');
     return;
   }
+  if (mode === 'local' && settings.players === 3) showToast('Zu zweit an einem Handy gibt es nur mit 2 Spielern.');
   state.gameId++;
   state.mode = mode;
   state.rules = { powerups: settings.powerups, bonusShot: settings.bonusShot };
   if (mode === 'ai') {
-    state.sides = [makeSide('Du', 'human'), makeSide('Computer', 'ai')];
+    state.sides = settings.players === 3
+      ? [makeSide('Du', 'human'), makeSide('Computer 1', 'ai'), makeSide('Computer 2', 'ai')]
+      : [makeSide('Du', 'human'), makeSide('Computer', 'ai')];
     enterSetup(0);
   } else if (mode === 'local') {
     state.sides = [makeSide('Spieler 1', 'human'), makeSide('Spieler 2', 'human')];
     enterSetup(0);
   } else {
-    state.sides = [makeSide('Du', 'human'), makeSide('Gegner', 'remote')];
+    state.sides = [];
     state.me = 0;
     state.phase = 'lobby';
     showLobbyStart();
@@ -780,7 +840,7 @@ function clearPreview() {
 
 function onOwnCell(i) {
   if (state.phase === 'play') {
-    if (canAct() && state.armed === 'repair' && repairableCells(meSide().board).includes(i)) runRepair(state.me, i);
+    if (canAct() && state.armed === 'repair' && repairableCells(meSide().board).includes(i)) submitMove(state.me, { type: 'repair', i, target: state.me });
     return;
   }
   if (state.phase !== 'setup') return;
@@ -861,10 +921,12 @@ function finishSetup() {
   if (state.rules.powerups) placeCrates(side.board);
 
   if (state.mode === 'ai') {
-    const foe = state.sides[1];
-    foe.board = createBoard();
-    randomFleet(foe.board);
-    if (state.rules.powerups) placeCrates(foe.board);
+    state.sides.forEach(s => {
+      if (s.kind !== 'ai') return;
+      s.board = createBoard();
+      randomFleet(s.board);
+      if (state.rules.powerups) placeCrates(s.board);
+    });
     startPlay(0);
   } else if (state.mode === 'local') {
     if (state.me === 0) {
@@ -907,25 +969,33 @@ function startPlay(first) {
   state.armed = null;
   state.pending = null;
   state.lastFoeText = '';
+  state.myTarget = -1;
   state.sides.forEach(s => {
     s.shots = 0;
     s.hits = 0;
-    s.lastShot = -1;
+    s.lastIn = -1;
     s.sonarMarks = [];
     s.inv = emptyInventory();
-    if (s.mem) s.mem = createAiMemory();
+    s.mem = {};
+    s.out = false;
+    s.lastTarget = null;
   });
   if (state.mode === 'local') state.me = first;
+  state.view = -1;
+  ensureView();
   const mine = first === state.me;
-  setStatus(mine ? 'Du bist dran – tippe ein Feld beim Gegner an.' : `${nameOf(first)} beginnt …`, mine ? 'mine' : 'theirs');
+  setStatus(mine ? 'Du bist dran – tippe ein Feld beim Gegner an.' + targetHint() : `${nameOf(first)} beginnt …`, mine ? 'mine' : 'theirs');
   render();
   el.enemyWrap.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'nearest' });
   if (state.sides[first].kind === 'ai') scheduleAi(T.between + 300);
 }
 
+const targetHint = () => (foesOf(state.me).length > 1 ? ' Oben wählst du, auf wen du schießt.' : '');
+
 function actionFor(type, i) {
   const board = foeSide().board;
   const action = type === 'torpedo' ? torpedoTarget(i, state.axis) : { type, i };
+  action.target = state.view;
   if (type === 'sonar') return action;
   // Nur auslösen, wenn dabei noch unbekannte Felder getroffen werden können
   return effectCells(action).some(c => board.shots[c] === NONE) ? action : null;
@@ -955,40 +1025,47 @@ function onEnemyCell(i, e) {
       render();
       return;
     }
-    runAction(state.me, action);
+    state.myTarget = state.view;
+    submitMove(state.me, action);
     return;
   }
   if (foeSide().board.shots[i] !== NONE) return;
-  runAction(state.me, { type: 'shot', i });
+  state.myTarget = state.view;
+  submitMove(state.me, { type: 'shot', i, target: state.view });
 }
 
-// Eigener Angriff oder Computer-Angriff (Ergebnis lokal oder online vom Gegner)
-async function runAction(a, action) {
+// Zug ausführen: lokal sofort, online über das gemeinsame Zug-Protokoll
+function submitMove(a, action) {
+  if (state.mode === 'online') return onlineSubmit(action);
+  const def = state.sides[action.target];
+  return applyMove(a, action, () => resolveAttack(def.board, action));
+}
+
+// Gemeinsamer Ablauf eines Zuges für alle Modi. resolve() liefert das Ergebnis (lokal berechnet oder empfangen).
+async function applyMove(a, action, resolve) {
   const game = state.gameId;
-  const atk = state.sides[a], def = state.sides[1 - a];
-  if (action.type !== 'shot') atk.inv[action.type]--;
+  const atk = state.sides[a];
   state.armed = null;
   state.pending = null;
   state.busy = true;
+  if (action.type === 'leave') { applyLeave(a); return; }
+  if (action.type === 'repair') { await applyRepair(a, action.i); return; }
+
+  const d = action.target;
+  if (action.type !== 'shot') atk.inv[action.type] = Math.max(0, atk.inv[action.type] - 1);
+  // Schießen zwei andere aufeinander, zeigt das obere Feld das beschossene Brett
+  if (d !== state.me) state.view = d;
   render();
 
   await preFx(a, action);
   if (game !== state.gameId) return;
-
-  let res;
-  if (def.kind === 'remote') {
-    res = await onlineRequest(action);
-    if (!res || game !== state.gameId) return;
-    applyResultsToView(def.board, res);
-    state.net.log.push(...res.results);
-  } else {
-    res = resolveAttack(def.board, action);
-  }
+  const res = await resolve();
+  if (!res || game !== state.gameId) return;
   await present(a, action, res);
 }
 
 async function preFx(a, action) {
-  const target = boardElOf(1 - a);
+  const target = boardElOf(action.target);
   const mine = a === state.me;
   if (action.type === 'shot') {
     fx(target, action.i, mine ? 'incoming' : 'aim', (mine ? T.incoming : T.aim) + 60);
@@ -1006,31 +1083,40 @@ async function preFx(a, action) {
   }
 }
 
-function describeAttack(a, action, results, sunkNames, crates, mine) {
-  const N = nameOf(a);
+// Text zu einem Angriff – aus Sicht von „viewer“ (Angreifer, Beschossener oder Zuschauer)
+function describeAttack(a, d, action, results, sunkNames, crates, viewer) {
+  const A = nameOf(a), D = nameOf(d);
+  const mine = viewer === a, atMe = viewer === d;
+  const many = state.sides.length > 2;
   const last = results[results.length - 1];
   const hits = results.filter(r => r.result !== 'miss').length;
   let text;
   if (action.type === 'shot') {
     const c = coord(action.i);
-    if (!last || last.result === 'miss') text = mine ? `${c}: Wasser.` : `${N} schießt auf ${c}: Wasser.`;
-    else if (last.result === 'hit') text = mine ? `${c}: Treffer!` : `${N} trifft auf ${c}!`;
-    else text = mine ? `${c}: ${last.ship.name} versenkt!` : `${N} versenkt ${POSSESSIVE[last.ship.name]} ${last.ship.name} (${c})!`;
+    const pre = many ? `${D}, ` : '';
+    if (!last || last.result === 'miss') {
+      text = mine ? `${pre}${c}: Wasser.` : atMe ? `${A} schießt auf ${c}: Wasser.` : `${A} schießt bei ${D} auf ${c}: Wasser.`;
+    } else if (last.result === 'hit') {
+      text = mine ? `${pre}${c}: Treffer!` : atMe ? `${A} trifft dich auf ${c}!` : `${A} trifft ${D} auf ${c}!`;
+    } else {
+      const ship = last.ship.name;
+      text = mine ? `${pre}${c}: ${ship} versenkt!` : atMe ? `${A} versenkt ${POSSESSIVE[ship]} ${ship} (${c})!` : `${A} versenkt ${ship} von ${D} (${c})!`;
+    }
   } else if (action.type === 'salvo') {
     const c = coord(action.i);
     const what = hits ? plural(hits, 'Treffer', 'Treffer') : 'nur Wasser';
-    text = mine ? `Streufeuer auf ${c}: ${what}.` : `${N} setzt Streufeuer auf ${c} ein: ${what}.`;
+    text = mine ? `Streufeuer auf ${many ? D + ', ' : ''}${c}: ${what}.` : atMe ? `${A} setzt Streufeuer auf ${c} ein: ${what}.` : `${A} setzt Streufeuer bei ${D} ein: ${what}.`;
   } else {
-    if (!last || last.result === 'miss') text = mine ? 'Torpedo läuft ins Leere.' : `${N} feuert einen Torpedo – ins Leere.`;
-    else text = mine ? `Torpedo trifft auf ${coord(last.i)}!` : `${N} trifft dich mit einem Torpedo auf ${coord(last.i)}!`;
+    const hit = last && last.result !== 'miss';
+    if (mine) text = hit ? `Torpedo trifft auf ${coord(last.i)}!` : 'Torpedo läuft ins Leere.';
+    else if (atMe) text = hit ? `${A} trifft dich mit einem Torpedo auf ${coord(last.i)}!` : `${A} feuert einen Torpedo – ins Leere.`;
+    else text = hit ? `${A} trifft ${D} mit einem Torpedo!` : `${A} feuert einen Torpedo auf ${D} – ins Leere.`;
   }
   if (action.type !== 'shot' && sunkNames.length) {
     text += mine ? ` ${sunkNames.join(' und ')} versenkt!` : ` Versenkt: ${sunkNames.join(' und ')}.`;
   }
   if (crates.length) {
-    text += mine
-      ? ` Kiste gefunden: +1 ${crates.map(c => POWERUPS[c].name).join(', +1 ')}!`
-      : ` ${N} findet eine Kiste.`;
+    text += mine ? ` Kiste gefunden: +1 ${crates.map(c => POWERUPS[c].name).join(', +1 ')}!` : ` ${A} findet eine Kiste.`;
   }
   return text;
 }
@@ -1038,20 +1124,21 @@ function describeAttack(a, action, results, sunkNames, crates, mine) {
 // Ergebnis eines Angriffs zeigen und den Zug weitergeben
 async function present(a, action, res) {
   const game = state.gameId;
-  const atk = state.sides[a], def = state.sides[1 - a];
-  const mine = a === state.me;
+  const d = action.target;
+  const atk = state.sides[a], def = state.sides[d];
+  const mine = a === state.me, atMe = d === state.me;
 
   if (action.type === 'sonar') {
-    atk.sonarMarks.push(res.sonar);
-    if (atk.mem) aiRemember(atk.mem, def.board, res.sonar);
+    atk.sonarMarks.push({ target: d, i: res.sonar.i, count: res.sonar.count });
+    if (atk.kind === 'ai') aiRemember(aiMem(atk, d), def.board, res.sonar);
     const c = coord(res.sonar.i), n = plural(res.sonar.count, 'Schiffsteil', 'Schiffsteile');
-    setStatus(mine ? `Sonar um ${c}: ${n} im Gebiet. Du bist weiter dran.` : `${nameOf(a)} scannt mit dem Sonar um ${c} (${n}).`,
-      mine ? 'mine' : 'theirs');
+    setStatus(mine ? `Sonar um ${c}: ${n} im Gebiet. Du bist weiter dran.`
+      : `${nameOf(a)} scannt ${atMe ? 'dein Feld' : 'bei ' + nameOf(d)} mit dem Sonar um ${c} (${n}).`, mine ? 'mine' : 'theirs');
     continueTurn(a);
     return;
   }
 
-  await impactSequence(boardElOf(1 - a), action, res.results);
+  await impactSequence(boardElOf(d), action, res.results);
   if (game !== state.gameId) return;
 
   const sunkNames = [], crates = [];
@@ -1062,23 +1149,30 @@ async function present(a, action, res) {
     if (r.result === 'sunk') sunkNames.push(r.ship.name);
     if (r.crate) { atk.inv[r.crate]++; crates.push(r.crate); }
   });
-  atk.lastShot = res.results.length ? res.results[res.results.length - 1].i : (action.i != null ? action.i : -1);
+  def.lastIn = res.results.length ? res.results[res.results.length - 1].i : (action.i != null ? action.i : -1);
   if (sunkNames.length) state.freshSunk = true;
 
-  if (hits && 1 - a === state.me) {           // eigenes Feld getroffen
-    shake(wrapOf(1 - a));
+  if (hits && atMe) {
+    shake(el.ownWrap);
     vibrate(sunkNames.length ? [80, 60, 120] : 60);
   } else if (hits && mine) {
     vibrate(sunkNames.length ? [40, 60, 90] : 35);
   }
   if (crates.length && mine) showToast(`Kiste gefunden: +1 ${crates.map(c => POWERUPS[c].name).join(', +1 ')}`);
 
-  const text = describeAttack(a, action, res.results, sunkNames, crates, mine);
-  if (allSunk(def.board)) {
-    setStatus(text, mine ? 'mine' : 'theirs');
-    render();
-    finish(a);
-    return;
+  let text = describeAttack(a, d, action, res.results, sunkNames, crates, state.me);
+  // Ausgeschieden?
+  if (!def.out && allSunk(def.board)) {
+    def.out = true;
+    const rest = alive();
+    if (rest.length <= 1) {
+      setStatus(text, mine ? 'mine' : 'theirs');
+      render();
+      finish(rest.length ? rest[0] : a);
+      return;
+    }
+    text += atMe ? ' Deine Flotte ist versenkt.' : ` ${nameOf(d)} ist ausgeschieden!`;
+    if (atMe) showToast('Deine Flotte ist versenkt – du schaust jetzt zu.', 3500);
   }
 
   const keep = action.type === 'shot' && hits > 0 && state.rules.bonusShot;
@@ -1088,25 +1182,27 @@ async function present(a, action, res) {
     setStatus(text + (mine ? ' Du darfst nochmal.' : ` ${nameOf(a)} schießt nochmal …`), mine ? 'mine' : 'theirs');
     continueTurn(a);
   } else {
-    passTurn(a, text, describeAttack(a, action, res.results, sunkNames, crates, false));
+    passTurn(a, text, describeAttack(a, d, action, res.results, sunkNames, crates, d));
   }
 }
+
+const aiDelay = () => (meSide().out ? Math.round(T.between / 2) : T.between);
 
 // Gleiche Seite bleibt am Zug
 function continueTurn(a) {
   const side = state.sides[a];
-  state.busy = side.kind !== 'human';
-  if (side.kind === 'remote') state.busy = false;   // Eingaben sind ohnehin gesperrt, solange der Gegner dran ist
+  state.busy = side.kind === 'ai';
+  if (a === state.me && state.myTarget >= 0 && foesOf(a).includes(state.myTarget)) state.view = state.myTarget;
   render();
-  if (side.kind === 'ai') scheduleAi();
+  if (side.kind === 'ai') scheduleAi(aiDelay());
 }
 
-// Zug wechselt zur anderen Seite
+// Zug wechselt zum nächsten Spieler, der noch Schiffe hat
 function passTurn(a, text, foeText) {
-  const next = 1 - a;
+  const next = nextAlive(a);
   const nextSide = state.sides[next];
   state.turn = next;
-  if (nextSide.mem) nextSide.mem.sonarUsed = false;
+  Object.values(nextSide.mem).forEach(m => { m.sonarUsed = false; });
 
   if (state.mode === 'local') {
     state.busy = true;
@@ -1118,6 +1214,7 @@ function passTurn(a, text, foeText) {
       if (game !== state.gameId || state.phase !== 'play') return;
       showHandover(`${nextSide.name} ist dran`, `Gib das Handy an ${nextSide.name}.`, `Ich bin ${nextSide.name}`, () => {
         state.me = next;
+        state.view = -1;
         state.busy = false;
         setStatus(`${state.lastFoeText} Du bist dran.`, 'mine');
         render();
@@ -1127,39 +1224,63 @@ function passTurn(a, text, foeText) {
   }
 
   const mineNext = next === state.me;
-  setStatus(text + (mineNext ? ' Du bist dran.' : ` ${nameOf(next)} ist dran …`), mineNext ? 'mine' : 'theirs');
+  if (mineNext && state.myTarget >= 0 && foesOf(state.me).includes(state.myTarget)) state.view = state.myTarget;
+  setStatus(text + (mineNext ? ' Du bist dran.' + targetHint() : ` ${nameOf(next)} ist dran …`), mineNext ? 'mine' : 'theirs');
   state.busy = false;
   render();
-  if (nextSide.kind === 'ai') scheduleAi(T.between + 200);
+  if (nextSide.kind === 'ai') scheduleAi(aiDelay() + 200);
 }
 
-async function runRepair(a, i) {
+async function applyRepair(a, i) {
   const game = state.gameId;
   const side = state.sides[a];
-  if (side.inv.repair > 0) side.inv.repair--;
-  state.armed = null;
-  state.pending = null;
-  state.busy = true;
-
-  if (side.kind === 'remote') {
-    side.board.shots[i] = NONE;                         // Gegner hat repariert: Treffer verschwindet aus meiner Ansicht
-  } else {
-    repairCell(side.board, i);
-    if (state.mode === 'online' && a === state.me) {
-      render();
-      const ok = await onlineRequest({ type: 'repair', i });
-      if (!ok || game !== state.gameId) return;
-    }
-  }
+  side.inv.repair = Math.max(0, side.inv.repair - 1);
+  if (side.kind === 'remote') side.board.shots[i] = NONE;   // anderer hat repariert: Treffer verschwindet aus meiner Ansicht
+  else repairCell(side.board, i);
   fx(boardElOf(a), i, 'fixfx', 1000);
   render();
   await wait(REDUCED ? 100 : 600);
   if (game !== state.gameId) return;
-  const mine = a === state.me;
-  passTurn(a, mine ? `${coord(i)} repariert.` : `${nameOf(a)} hat ${coord(i)} repariert.`, `${nameOf(a)} hat ${coord(i)} repariert.`);
+  const text = a === state.me ? `${coord(i)} repariert.` : `${nameOf(a)} hat ${coord(i)} repariert.`;
+  passTurn(a, text, `${nameOf(a)} hat ${coord(i)} repariert.`);
+}
+
+// Online: jemand hat das Spiel verlassen (vom Ersteller als Zug verteilt, damit alle gleich weiterspielen)
+function applyLeave(a) {
+  const s = state.sides[a];
+  s.out = true;
+  s.left = true;
+  showToast(`${s.name} hat das Spiel verlassen.`, 3500);
+  const rest = alive();
+  if (rest.length <= 1) {
+    render();
+    finish(rest.length ? rest[0] : state.me, true);
+    return;
+  }
+  if (state.turn === a) {
+    passTurn(a, `${s.name} hat das Spiel verlassen.`, '');
+  } else {
+    state.busy = false;
+    render();
+  }
 }
 
 /* ---------- Computer ---------- */
+function aiMem(side, target) {
+  if (!side.mem[target]) side.mem[target] = createAiMemory();
+  return side.mem[target];
+}
+
+// Ziel des Computers: wer schon angeschossene Schiffe hat, wird weiter bearbeitet
+function aiChooseTarget(a) {
+  const foes = foesOf(a);
+  const open = foes.filter(k => state.sides[k].board.shots.includes(HIT));
+  const side = state.sides[a];
+  if (open.includes(side.lastTarget)) return side.lastTarget;
+  if (open.length) return pick(open);
+  return pick(foes);
+}
+
 function scheduleAi(delay = T.between) {
   const game = state.gameId;
   setTimeout(() => aiTurn(game), delay);
@@ -1169,28 +1290,39 @@ async function aiTurn(game) {
   if (game !== state.gameId || state.phase !== 'play') return;
   const a = state.turn;
   const ai = state.sides[a];
-  if (ai.kind !== 'ai') return;
-  const foe = state.sides[1 - a];
+  if (ai.kind !== 'ai' || ai.out) return;
+  const target = aiChooseTarget(a);
+  ai.lastTarget = target;
+  const foe = state.sides[target];
+  const mem = aiMem(ai, target);
   const action = state.rules.powerups
-    ? aiDecide(foe.board, ai.board, ai.inv, settings.difficulty, ai.mem)
-    : { type: 'shot', i: aiPickCell(foe.board, settings.difficulty, ai.mem) };
-  if (action.type === 'repair') return runRepair(a, action.i);
-  await runAction(a, action);
+    ? aiDecide(foe.board, ai.board, ai.inv, settings.difficulty, mem)
+    : { type: 'shot', i: aiPickCell(foe.board, settings.difficulty, mem) };
+  action.target = action.type === 'repair' ? a : target;
+  await submitMove(a, action);
 }
 
 /* ---------- Spielende ---------- */
-function finish(winner) {
+function finish(winner, byLeave) {
   state.phase = 'over';
   state.busy = false;
   state.armed = null;
   const iWon = winner === state.me;
   const w = state.sides[winner];
+  const many = state.sides.length > 2;
 
   if (state.mode === 'ai') {
     if (iWon) stats.wins++; else stats.losses++;
     store.set('stats', stats);
   }
   render();
+
+  if (byLeave) {
+    setStatus('Spiel beendet – die anderen haben das Spiel verlassen.');
+    el.endFair.hidden = true;
+    openEndDialog('Spiel beendet', 'Deine Mitspieler haben das Spiel verlassen.', 'Zum Menü', false, '');
+    return;
+  }
 
   const quote = s => (s.shots ? Math.round((s.hits / s.shots) * 100) : 0);
   let title, text;
@@ -1201,20 +1333,22 @@ function finish(winner) {
            `${p2.name}: ${plural(p2.shots, 'Schuss', 'Schüsse')}, Quote ${quote(p2)} %.`;
   } else {
     const me = meSide();
-    title = iWon ? 'Gewonnen!' : 'Verloren';
-    text = `${iWon ? 'Alle gegnerischen Schiffe versenkt' : 'Deine Flotte ist gesunken'} – ` +
+    title = iWon ? 'Gewonnen!' : many ? `${w.name} gewinnt` : 'Verloren';
+    text = `${iWon ? (many ? 'Deine Flotte hat als einzige überlebt' : 'Alle gegnerischen Schiffe versenkt') : 'Deine Flotte ist gesunken'} – ` +
            `${plural(me.shots, 'Schuss', 'Schüsse')}, Trefferquote ${quote(me)} %.`;
     if (state.mode === 'ai') text += ` Bilanz: ${plural(stats.wins, 'Sieg', 'Siege')}, ${plural(stats.losses, 'Niederlage', 'Niederlagen')}.`;
   }
-  setStatus(state.mode === 'local' ? `${w.name} gewinnt!` : iWon ? 'Gewonnen! Alle gegnerischen Schiffe versenkt.' : 'Verloren – deine Flotte ist gesunken.');
+  setStatus(state.mode === 'local' ? `${w.name} gewinnt!` : iWon ? 'Gewonnen!' : `${title}.`);
 
   el.endFair.hidden = state.mode !== 'online';
+  let again = 'Nochmal spielen';
   if (state.mode === 'online') {
-    el.endFair.textContent = 'Flotte des Gegners wird geprüft …';
+    el.endFair.textContent = 'Flotten werden geprüft …';
     el.endFair.className = 'fair';
     onlineReveal();
+    again = state.sides.some(s => s.left) ? 'Zum Menü' : 'Revanche';
   }
-  openEndDialog(title, text, state.mode === 'online' ? 'Revanche' : 'Nochmal spielen', iWon || state.mode === 'local', iWon ? 'win' : 'lose');
+  openEndDialog(title, text, again, iWon || state.mode === 'local', iWon ? 'win' : 'lose');
 }
 
 let endAction = null;
@@ -1234,8 +1368,12 @@ function openEndDialog(title, text, againLabel, celebrate, tone) {
 
 function playAgain() {
   if (state.mode === 'ai') {
-    resetShots(state.sides[0].board);
-    state.sides[1] = makeSide('Computer', 'ai');
+    const me = state.sides[0];
+    resetShots(me.board);
+    state.sides = state.sides.length > 2
+      ? [me, makeSide('Computer 1', 'ai'), makeSide('Computer 2', 'ai')]
+      : [me, makeSide('Computer', 'ai')];
+    me.out = false;
     state.rules = { powerups: settings.powerups, bonusShot: settings.bonusShot };
     enterSetup(0, true);
     setStatus('Deine letzte Aufstellung ist noch da – anpassen oder direkt starten.');
@@ -1247,13 +1385,17 @@ function playAgain() {
 }
 
 /* ---------- Online ---------- */
-function newNetState(code, role) {
+// Alle Handys spielen dieselbe Zugliste ab: Jeder Zug hat eine Nummer und wird überall in gleicher
+// Reihenfolge ausgeführt. Wer beschossen wird, wertet den Schuss mit seiner geheimen Flotte aus
+// und verteilt das Ergebnis an alle. Fehlt jemandem ein Zug, fragt er nach („need“).
+function newNetState(code, role, players) {
   return {
-    code, role, link: null,
-    configured: false, started: false, meReady: false,
-    round: 1, readyRound: {}, myPayload: null,
-    seq: 0, pending: null, lastHandled: 0, lastRes: null,
-    log: [], oppReveal: null, leftTimer: null, readyTimer: null, joinTimer: null,
+    code, role, players, link: null,
+    roster: [], seat: -1, configured: false,
+    round: 1, ready: {}, myPayload: null, meReady: false, started: false, first: null,
+    log: [], buffer: new Map(), pumping: false, resolving: false, waitingAct: null, sending: null,
+    resultsBySeat: {}, reveals: {},
+    leftTimers: {}, readyTimer: null, joinTimer: null, helloTimer: null, tickTimer: null, lastNeed: 0,
   };
 }
 
@@ -1266,9 +1408,9 @@ function showLobbyStart() {
   el.codeInput.value = '';
 }
 
-async function openLink(code, role) {
+async function openLink(code, role, players) {
   leaveOnline();
-  const n = state.net = newNetState(code, role);
+  const n = state.net = newNetState(code, role, players);
   n.link = new OnlineLink(code, role, { message: onNetMessage, peers: onNetPeers, status: onNetStatus });
   try {
     await n.link.open();
@@ -1284,28 +1426,39 @@ el.btnHost.addEventListener('click', async () => {
   const code = makeCode();
   el.btnHost.disabled = true;
   lobbyStatus('Verbinde …');
-  const ok = await openLink(code, 'host');
+  const ok = await openLink(code, 'host', settings.players);
   el.btnHost.disabled = false;
   if (!ok) return;
+  const n = state.net;
+  n.roster = [n.link.id];
+  n.seat = 0;
   el.lobbyStart.hidden = true;
   el.lobbyWait.hidden = false;
   el.codeShow.textContent = code;
-  lobbyStatus('Warte auf Mitspieler … Schick den Code oder den Link weiter.');
+  hostLobbyStatus();
 });
+
+function hostLobbyStatus() {
+  const n = state.net;
+  lobbyStatus(`Spiel für ${n.players} Spieler – ${n.roster.length} von ${n.players} da. Schick den Code oder den Link weiter.`);
+  n.link.send({ t: 'lobby', roster: n.roster, players: n.players });
+}
 
 async function joinGame(code) {
   code = cleanCode(code);
   if (code.length !== 5) { lobbyStatus('Der Code hat 5 Zeichen.'); return; }
   el.btnJoin.disabled = true;
   lobbyStatus('Verbinde …');
-  const ok = await openLink(code, 'guest');
+  const ok = await openLink(code, 'guest', 0);
   el.btnJoin.disabled = false;
   if (!ok) return;
   const n = state.net;
   lobbyStatus('Suche Spiel …');
-  n.link.send({ t: 'hello', v: ONLINE.protocol });
+  const hello = () => n.link.send({ t: 'hello', v: ONLINE.protocol, id: n.link.id });
+  hello();
+  n.helloTimer = setInterval(() => { if (state.net === n && !n.configured) hello(); else clearInterval(n.helloTimer); }, 2000);
   n.joinTimer = setTimeout(() => {
-    if (state.net === n && !n.configured) {
+    if (state.net === n && !n.configured && !n.seenLobby) {
       lobbyStatus('Kein offenes Spiel mit diesem Code gefunden.');
       leaveOnline();
     }
@@ -1333,11 +1486,13 @@ el.btnLobbyBack.addEventListener('click', showMenu);
 function leaveOnline() {
   const n = state.net;
   if (!n) return;
-  if (n.pending) clearInterval(n.pending.timer);
-  clearTimeout(n.leftTimer);
+  clearInterval(n.sending);
   clearInterval(n.readyTimer);
+  clearInterval(n.helloTimer);
+  clearInterval(n.tickTimer);
   clearTimeout(n.joinTimer);
-  n.link && n.link.close();
+  Object.values(n.leftTimers).forEach(clearTimeout);
+  if (n.link) n.link.close();
   state.net = null;
 }
 
@@ -1345,29 +1500,48 @@ window.addEventListener('pagehide', leaveOnline);
 
 function sendConfig() {
   const n = state.net;
-  n.link.send({ t: 'config', v: ONLINE.protocol, rules: state.rules });
+  n.link.send({ t: 'config', v: ONLINE.protocol, rules: state.rules, players: n.players, roster: n.roster });
+}
+
+// Ersteller: Mitspieler aufnehmen, bis die Runde voll ist
+function hostAddPlayer(id) {
+  const n = state.net;
+  if (n.roster.includes(id)) { if (n.configured) sendConfig(); return; }
+  if (n.configured || n.roster.length >= n.players) { n.link.send({ t: 'full', id }); return; }
+  n.roster.push(id);
+  hostLobbyStatus();
+  if (n.roster.length === n.players) {
+    n.configured = true;
+    sendConfig();
+    startOnlineSetup();
+  }
 }
 
 function onNetPeers(peers) {
   const n = state.net;
   if (!n) return;
-  const others = peers.filter(p => p.role === (n.role === 'host' ? 'guest' : 'host'));
-  if (n.role === 'host' && others.length && !n.configured) {
-    n.configured = true;
-    sendConfig();
-    startOnlineSetup();
-  }
-  if (n.role === 'guest' && peers.filter(p => p.role === 'guest').length && !n.configured) {
-    lobbyStatus('Dieses Spiel ist schon voll.');
-    leaveOnline();
+  const present = new Set(peers.map(p => p.id));
+  if (!n.configured) {
+    // Lobby: wer weg ist, fliegt raus
+    if (n.role === 'host') {
+      const before = n.roster.length;
+      n.roster = n.roster.filter((id, k) => k === 0 || present.has(id));
+      if (n.roster.length !== before) hostLobbyStatus();
+    }
     return;
   }
-  // Gegner weg? Kurz warten (Handy im Standby, Funkloch), dann aufgeben
-  clearTimeout(n.leftTimer);
-  if (n.configured && !others.length && ['setup', 'wait', 'play'].includes(state.phase)) {
-    showToast('Gegner ist gerade nicht verbunden …', 4000);
-    n.leftTimer = setTimeout(() => { if (state.net === n) opponentLeft(); }, 30000);
-  }
+  // Im Spiel: kurz warten (Standby, Funkloch), dann als verlassen werten
+  n.roster.forEach((id, seat) => {
+    if (seat === n.seat) return;
+    const gone = !present.has(id) && !(state.sides[seat] && state.sides[seat].left);
+    if (gone && !n.leftTimers[seat]) {
+      showToast(`${state.sides[seat] ? state.sides[seat].name : 'Ein Mitspieler'} ist gerade nicht verbunden …`, 4000);
+      n.leftTimers[seat] = setTimeout(() => { if (state.net === n) peerGone(seat); }, 25000);
+    } else if (!gone && n.leftTimers[seat]) {
+      clearTimeout(n.leftTimers[seat]);
+      delete n.leftTimers[seat];
+    }
+  });
 }
 
 function onNetStatus(status) {
@@ -1376,12 +1550,53 @@ function onNetStatus(status) {
   else if (status === 'ok') showToast('Wieder verbunden.');
 }
 
+// Ein Mitspieler ist weg
+function peerGone(seat) {
+  const n = state.net;
+  if (!n || !n.configured) return;
+  const s = state.sides[seat];
+  if (!s || s.left) return;
+  if (seat === 0 || n.players === 2) {
+    endOnline(seat === 0 && n.seat !== 0 ? 'Der Ersteller hat das Spiel verlassen.' : 'Dein Gegner hat das Spiel verlassen.');
+    return;
+  }
+  if (n.seat !== 0) return;                       // bei 3 Spielern regelt das der Ersteller
+  if (state.phase === 'play') {
+    let m = n.log.length;
+    while (n.buffer.has(m)) m++;
+    const rec = { from: seat, action: { type: 'leave', target: seat }, res: null };
+    sendRec(m, rec);
+    enqueueEntry(m, rec);
+  } else if (state.phase !== 'over') {
+    n.link.send({ t: 'abort', text: `${s.name} hat das Spiel verlassen.` });
+    endOnline(`${s.name} hat das Spiel verlassen.`);
+  }
+}
+
+function endOnline(text) {
+  leaveOnline();
+  if (state.phase === 'over') { showToast(text, 3500); return; }
+  state.phase = 'over';
+  state.busy = false;
+  render();
+  setStatus(text);
+  el.endFair.hidden = true;
+  openEndDialog('Spiel beendet', text, 'Zum Menü', false, '');
+}
+
 function startOnlineSetup() {
   const n = state.net;
   clearTimeout(n.joinTimer);
-  state.sides = [makeSide('Du', 'human'), makeSide('Gegner', 'remote')];
-  enterSetup(0);
-  setStatus('Gegner ist da! Stell deine Flotte auf und tippe auf „Bereit“.');
+  clearInterval(n.helloTimer);
+  state.sides = n.roster.map((id, k) => makeSide(k === n.seat ? 'Du' : `Spieler ${k + 1}`, k === n.seat ? 'human' : 'remote'));
+  state.me = n.seat;
+  enterSetup(n.seat);
+  setStatus(n.players > 2 ? 'Alle sind da! Stell deine Flotte auf und tippe auf „Bereit“.' : 'Gegner ist da! Stell deine Flotte auf und tippe auf „Bereit“.');
+  clearInterval(n.tickTimer);
+  n.tickTimer = setInterval(() => {
+    // auch nach Spielende, damit Nachzügler den letzten Zug noch nachfordern können
+    if (state.net === n && (state.phase === 'play' || state.phase === 'over')) n.link.send({ t: 'tick', round: n.round, len: n.log.length });
+  }, 4000);
 }
 
 function onNetMessage(m) {
@@ -1389,48 +1604,87 @@ function onNetMessage(m) {
   if (!n || !m || !m.t) return;
   switch (m.t) {
     case 'hello':
-      if (n.role === 'host' && n.configured) sendConfig();
+      if (n.role !== 'host') break;
+      if (m.v !== ONLINE.protocol) { n.link.send({ t: 'version', id: m.id }); break; }
+      hostAddPlayer(m.id);
       break;
-    case 'config':
+    case 'version':
+      if (m.id === n.link.id) { lobbyStatus('Unterschiedliche Spielversionen – bitte alle die Seite neu laden.'); leaveOnline(); }
+      break;
+    case 'lobby':
+      if (n.role === 'guest' && !n.configured && m.roster.includes(n.link.id)) {
+        n.seenLobby = true;
+        lobbyStatus(`Verbunden – ${m.roster.length} von ${m.players} da. Warte auf weitere Mitspieler …`);
+      }
+      break;
+    case 'full':
+      if (m.id === n.link.id && !n.configured) { lobbyStatus('Dieses Spiel ist schon voll.'); leaveOnline(); }
+      break;
+    case 'config': {
       if (n.role !== 'guest' || n.configured) break;
-      if (m.v !== ONLINE.protocol) { lobbyStatus('Unterschiedliche Spielversionen – bitte beide die Seite neu laden.'); leaveOnline(); break; }
+      const seat = m.roster.indexOf(n.link.id);
+      if (seat < 0) break;
       n.configured = true;
+      n.seat = seat;
+      n.roster = m.roster;
+      n.players = m.players;
       state.rules = m.rules;
       startOnlineSetup();
       break;
+    }
+    case 'abort':
+      endOnline(m.text || 'Das Spiel wurde beendet.');
+      break;
     case 'ready':
-      n.readyRound[m.round] = m.commit;
-      if (n.role === 'host' && n.started && m.round === n.round) n.link.send({ t: 'start', round: n.round, first: n.first });
+      if (!n.ready[m.round]) n.ready[m.round] = {};
+      n.ready[m.round][m.seat] = m.commit;
+      if (n.role === 'host' && n.started && m.round === n.round) sendStart();
+      updateWaitText();
       maybeStart();
       break;
     case 'start':
-      if (n.role === 'guest' && m.round === n.round && !n.started && n.meReady) {
-        n.started = true;
-        clearInterval(n.readyTimer);
-        startPlay(m.first === 'guest' ? 0 : 1);
+      if (n.role === 'guest' && m.round === n.round) {
+        // Der Ersteller schickt alle Flotten-Fingerabdrücke mit – falls einzelne Nachrichten verloren gingen
+        n.ready[m.round] = Object.assign(n.ready[m.round] || {}, m.commits || {});
+        if (!n.started && n.meReady) startOnlinePlay(m.first);
       }
       break;
     case 'act':
-      onRemoteAct(m);
+      onAct(m);
       break;
-    case 'res':
-      if (n.pending && m.n === n.pending.n) {
-        const p = n.pending;
-        n.pending = null;
-        clearInterval(p.timer);
-        p.resolve(m.res || { results: [] });
-      }
+    case 'rec':
+      if (m.round === n.round) enqueueEntry(m.m, m.rec);
+      break;
+    case 'need':
+      if (m.round === n.round && n.log[m.m]) sendRec(m.m, n.log[m.m]);
+      break;
+    case 'tick':
+      if (m.round === n.round && m.len > n.log.length) requestNeed();
       break;
     case 'reveal':
-      if (m.round === n.round) { n.oppReveal = m.payload; checkFair(); }
+      if (m.round === n.round) { n.reveals[m.seat] = m.payload; checkFair(); }
       break;
     case 'rematch':
-      if (m.round > n.round) showToast('Dein Gegner möchte eine Revanche!', 4000);
+      if (m.round > n.round) showToast('Revanche gewünscht – tippe auf „Revanche“!', 4000);
       break;
-    case 'bye':
-      opponentLeft();
+    case 'bye': {
+      const seat = n.roster.indexOf(m.id);
+      if (seat >= 0 && seat !== n.seat) {
+        if (!n.configured && n.role === 'host') { n.roster.splice(seat, 1); hostLobbyStatus(); }
+        else peerGone(seat);
+      }
       break;
+    }
   }
+}
+
+function updateWaitText() {
+  const n = state.net;
+  if (!n || state.phase !== 'wait') return;
+  const others = Object.keys(n.ready[n.round] || {}).filter(s => Number(s) !== n.seat).length;
+  $('waitText').textContent = n.players > 2
+    ? `Warte auf die anderen … (${others} von ${n.players - 1} bereit)`
+    : 'Warte, bis dein Gegner seine Flotte aufgestellt hat …';
 }
 
 async function onlineReady() {
@@ -1440,10 +1694,13 @@ async function onlineReady() {
   const commit = await fleetCommit(n.myPayload);
   n.meReady = true;
   state.phase = 'wait';
-  setStatus('Bereit! Warte auf deinen Gegner …');
+  setStatus('Bereit! Warte auf die anderen …');
   render();
-  const send = () => n.link.send({ t: 'ready', round: n.round, commit });
+  updateWaitText();
+  const send = () => n.link.send({ t: 'ready', round: n.round, seat: n.seat, commit });
   send();
+  if (!n.ready[n.round]) n.ready[n.round] = {};
+  n.ready[n.round][n.seat] = commit;
   clearInterval(n.readyTimer);
   n.readyTimer = setInterval(() => { if (!n.started && state.net === n) send(); else clearInterval(n.readyTimer); }, 3000);
   maybeStart();
@@ -1451,87 +1708,190 @@ async function onlineReady() {
 
 function maybeStart() {
   const n = state.net;
-  if (!n || n.role !== 'host' || !n.meReady || n.started || n.readyRound[n.round] === undefined) return;
+  if (!n || n.role !== 'host' || !n.meReady || n.started) return;
+  const r = n.ready[n.round] || {};
+  if (!n.roster.every((id, seat) => r[seat] !== undefined)) return;
+  n.first = Math.floor(Math.random() * n.players);
+  sendStart();
+  startOnlinePlay(n.first);
+}
+
+function sendStart() {
+  const n = state.net;
+  n.link.send({ t: 'start', round: n.round, first: n.first, commits: n.ready[n.round] || {} });
+}
+
+function startOnlinePlay(first) {
+  const n = state.net;
   n.started = true;
+  n.first = first;
   clearInterval(n.readyTimer);
-  n.first = Math.random() < 0.5 ? 'host' : 'guest';
-  n.link.send({ t: 'start', round: n.round, first: n.first });
-  startPlay(n.first === 'host' ? 0 : 1);
+  n.log = [];
+  n.buffer.clear();
+  n.pumping = false;
+  n.resolving = false;
+  n.waitingAct = null;
+  n.resultsBySeat = {};
+  n.reveals = {};
+  startPlay(first);
 }
 
-// Eigenen Zug an den Gegner schicken und auf seine Antwort warten (mit Wiederholung)
-function onlineRequest(action) {
+// Eigenen Zug abschicken – angewendet wird er erst, wenn er als nummerierter Zug zurückkommt
+function onlineSubmit(action) {
   const n = state.net;
-  if (!n) return Promise.resolve(null);
-  const id = ++n.seq;
-  const msg = { t: 'act', n: id, action };
-  return new Promise(resolve => {
-    const p = { n: id, resolve, timer: null, tries: 0 };
-    n.pending = p;
-    n.link.send(msg);
-    p.timer = setInterval(() => {
-      if (n.pending !== p || state.net !== n) { clearInterval(p.timer); return; }
-      p.tries++;
-      n.link.send(msg);
-      if (p.tries === 3) setStatus('Verbindung hakt … warte auf Antwort des Gegners.', 'theirs');
-    }, 3000);
-  });
-}
-
-// Gegner greift an (oder repariert) – bei mir auflösen und Ergebnis zurückschicken
-async function onRemoteAct(m) {
-  const n = state.net;
-  if (m.n <= n.lastHandled) {
-    if (m.n === n.lastHandled && n.lastRes) n.link.send({ t: 'res', n: m.n, res: n.lastRes });
-    return;
-  }
-  if (state.phase !== 'play' || state.turn !== 1) return;
-  n.lastHandled = m.n;
-  const action = m.action;
-  const foe = state.sides[1];
-
-  if (action.type === 'repair') {
-    n.lastRes = { results: [] };
-    n.link.send({ t: 'res', n: m.n, res: n.lastRes });
-    runRepair(1, action.i);
-    return;
-  }
-  if (action.type !== 'shot' && foe.inv[action.type] > 0) foe.inv[action.type]--;
+  if (!n) return;
+  const m = n.log.length;
   state.busy = true;
-  const res = resolveAttack(meSide().board, action);
-  n.lastRes = res;
-  n.link.send({ t: 'res', n: m.n, res });
-  await preFx(1, action);
-  await present(1, action, res);
+  state.armed = null;
+  state.pending = null;
+  render();
+  if (action.type === 'repair') {                 // braucht keine Auswertung durch andere
+    const rec = { from: n.seat, action, res: null };
+    sendRec(m, rec);
+    enqueueEntry(m, rec);
+    return;
+  }
+  const msg = { t: 'act', round: n.round, m, from: n.seat, action };
+  n.link.send(msg);
+  clearInterval(n.sending);
+  let tries = 0;
+  n.sending = setInterval(() => {
+    if (state.net !== n || n.log.length > m || n.round !== msg.round) { clearInterval(n.sending); return; }
+    tries++;
+    n.link.send(msg);
+    if (tries === 3) setStatus('Verbindung hakt … warte auf Antwort.', 'theirs');
+  }, 3000);
+}
+
+// Jemand schießt – nur wer beschossen wird, wertet aus
+function onAct(msg) {
+  const n = state.net;
+  if (msg.round !== n.round) return;
+  // Schon bekannter Zug (Antwort ging verloren): nochmal schicken – auch nach Spielende
+  if (msg.m < n.log.length) { if (n.log[msg.m]) sendRec(msg.m, n.log[msg.m]); return; }
+  if (state.phase !== 'play' || msg.action.target !== n.seat) return;
+  if (msg.m > n.log.length) { requestNeed(); return; }
+  if (n.pumping || n.buffer.size || n.resolving) { n.waitingAct = msg; return; }
+  if (msg.from !== state.turn) return;
+  n.resolving = true;
+  enqueueEntry(msg.m, { from: msg.from, action: msg.action, res: null, resolveHere: true });
+}
+
+function sendRec(m, e) {
+  const n = state.net;
+  if (!n) return;
+  const needsRes = !['repair', 'leave'].includes(e.action.type);
+  if (needsRes && !e.res) return;                 // noch nicht ausgewertet
+  n.link.send({ t: 'rec', round: n.round, m, rec: { from: e.from, action: e.action, res: e.res || null } });
+}
+
+function requestNeed() {
+  const n = state.net;
+  if (!n || Date.now() - n.lastNeed < 1500) return;
+  n.lastNeed = Date.now();
+  n.link.send({ t: 'need', round: n.round, m: n.log.length });
+}
+
+function enqueueEntry(m, e) {
+  const n = state.net;
+  if (!n || m < n.log.length || n.buffer.has(m)) return;
+  n.buffer.set(m, e);
+  pump();
+}
+
+// Züge streng der Reihe nach abspielen
+async function pump() {
+  const n = state.net;
+  if (!n || n.pumping) return;
+  n.pumping = true;
+  while (state.net === n && n.buffer.has(n.log.length)) {
+    const m = n.log.length;
+    const e = n.buffer.get(m);
+    n.buffer.delete(m);
+    n.log.push(e);
+    await applyRecord(e, m);
+  }
+  if (state.net !== n) return;
+  n.pumping = false;
+  if (n.buffer.size) requestNeed();
+  if (n.waitingAct) {
+    const w = n.waitingAct;
+    n.waitingAct = null;
+    onAct(w);
+  }
+}
+
+async function applyRecord(e, m) {
+  const n = state.net;
+  const action = e.action;
+  if (action.type === 'leave' || action.type === 'repair') return applyMove(e.from, action, null);
+  const d = action.target;
+  let resolve;
+  if (e.resolveHere) {
+    // Ich werde beschossen: jetzt (nach dem Anflug-Effekt) auswerten und das Ergebnis an alle schicken
+    resolve = () => {
+      e.res = resolveAttack(meSide().board, action);
+      delete e.resolveHere;
+      n.resolving = false;
+      sendRec(m, e);
+      return e.res;
+    };
+  } else if (d === state.me) {
+    resolve = () => e.res;
+  } else {
+    resolve = () => {
+      applyResultsToView(state.sides[d].board, e.res);
+      if (!n.resultsBySeat[d]) n.resultsBySeat[d] = [];
+      n.resultsBySeat[d].push(...e.res.results);
+      return e.res;
+    };
+  }
+  await applyMove(e.from, action, resolve);
 }
 
 function onlineReveal() {
   const n = state.net;
   if (!n) return;
-  n.link.send({ t: 'reveal', round: n.round, payload: n.myPayload });
+  const msg = { t: 'reveal', round: n.round, seat: n.seat, payload: n.myPayload };
+  n.link.send(msg);
   // Falls die Nachricht verloren geht: einmal nachschicken
-  setTimeout(() => { if (state.net === n) n.link.send({ t: 'reveal', round: n.round, payload: n.myPayload }); }, 2500);
+  setTimeout(() => { if (state.net === n) n.link.send(msg); }, 2500);
   checkFair();
 }
 
 async function checkFair() {
   const n = state.net;
-  if (!n || !n.oppReveal || state.phase !== 'over') return;
-  const payload = n.oppReveal;
-  const ok = await verifyFleet(payload, n.readyRound[n.round], n.log);
-  // Restliche Gegnerschiffe zum Ansehen aufdecken
-  const view = state.sides[1].board;
-  payload.s.forEach((cells, f) => {
-    if (!view.ships[f] && Array.isArray(cells) && cells.length) {
-      const horiz = cells.length < 2 || cells[1] - cells[0] === 1;
-      view.ships[f] = { name: FLEET[f].name, len: cells.length, cells, horiz, hits: 0, sunk: false };
-    }
-  });
+  if (!n || state.phase !== 'over') return;
+  const commits = n.ready[n.round] || {};
+  const bad = [], open = [], skipped = [];
+  for (let seat = 0; seat < state.sides.length; seat++) {
+    if (seat === n.seat) continue;
+    const s = state.sides[seat];
+    const payload = n.reveals[seat];
+    if (!payload) { (s.left ? skipped : open).push(s.name); continue; }
+    if (!commits[seat]) skipped.push(s.name);           // Fingerabdruck nie angekommen: nicht prüfbar
+    else if (!(await verifyFleet(payload, commits[seat], n.resultsBySeat[seat] || []))) bad.push(s.name);
+    // Restliche Schiffe zum Ansehen aufdecken
+    const view = s.board;
+    payload.s.forEach((cells, f) => {
+      if (!view.ships[f] && Array.isArray(cells) && cells.length) {
+        const horiz = cells.length < 2 || cells[1] - cells[0] === 1;
+        view.ships[f] = { name: FLEET[f].name, len: cells.length, cells, horiz, hits: 0, sunk: false };
+      }
+    });
+  }
   el.endFair.hidden = false;
-  el.endFair.textContent = ok
-    ? '✓ Fair gespielt: Die Antworten des Gegners passen zu seiner Flotte.'
-    : '⚠ Achtung: Die Antworten des Gegners passen nicht zu seiner aufgedeckten Flotte.';
-  el.endFair.className = 'fair ' + (ok ? 'ok' : 'bad');
+  if (bad.length) {
+    el.endFair.textContent = `⚠ Achtung: Bei ${bad.join(' und ')} passen die Antworten nicht zur aufgedeckten Flotte.`;
+    el.endFair.className = 'fair bad';
+  } else if (open.length) {
+    el.endFair.textContent = 'Flotten werden geprüft …';
+    el.endFair.className = 'fair';
+  } else {
+    el.endFair.textContent = '✓ Fair gespielt: Alle Antworten passen zu den Flotten.' +
+      (skipped.length ? ` (${skipped.join(', ')}: nicht prüfbar.)` : '');
+    el.endFair.className = 'fair ok';
+  }
   render();
 }
 
@@ -1542,26 +1902,17 @@ function onlineRematch() {
   n.started = false;
   n.meReady = false;
   n.log = [];
-  n.oppReveal = null;
+  n.buffer.clear();
+  n.resultsBySeat = {};
+  n.reveals = {};
+  n.waitingAct = null;
+  n.resolving = false;
   n.link.send({ t: 'rematch', round: n.round });
-  resetShots(state.sides[0].board);
-  state.sides[1] = makeSide('Gegner', 'remote');
-  enterSetup(0, true);
+  const me = state.sides[n.seat];
+  resetShots(me.board);
+  state.sides = state.sides.map((s, k) => (k === n.seat ? Object.assign(me, { out: false }) : makeSide(s.name, 'remote')));
+  enterSetup(n.seat, true);
   setStatus('Revanche! Deine Aufstellung ist noch da – anpassen und „Bereit“ tippen.');
-}
-
-function opponentLeft() {
-  const n = state.net;
-  if (!n) return;
-  if (state.phase === 'lobby') return;
-  leaveOnline();
-  if (state.phase === 'over') { showToast('Dein Gegner hat das Spiel verlassen.', 3500); return; }
-  state.phase = 'over';
-  state.busy = false;
-  render();
-  setStatus('Dein Gegner hat das Spiel verlassen.');
-  el.endFair.hidden = true;
-  openEndDialog('Spiel beendet', 'Dein Gegner hat das Spiel verlassen oder die Verbindung verloren.', 'Zum Menü', false, '');
 }
 
 /* ---------- Dialoge ---------- */
