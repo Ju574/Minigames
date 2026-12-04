@@ -224,7 +224,7 @@ function makeWaterMaterial(cellTex) {
         float edge = max(f.x, f.y);
         col = mix(col, vec3(0.64, 0.84, 0.9), smoothstep(0.465, 0.5, edge) * 0.17);
 
-        // Feld-Einfärbung (Vorschau, Zielen, Reparatur …)
+        // Feld-Einfärbung (Vorschau, Zielen …)
         vec2 cell = floor(clamp(g, 0.0, 9.999));
         vec4 tint = texture2D(uCells, (cell + 0.5) / 10.0);
         float border = smoothstep(0.40, 0.5, edge);
@@ -612,10 +612,7 @@ class Board3D {
     const WINE = [194, 55, 91], GREEN = [79, 157, 117];
     if (d) {
       if (d.clickable && this.hoverCell >= 0 && d.board.shots[this.hoverCell] === NONE) set(this.hoverCell, WINE, 90);
-      d.marks.forEach((cls, i) => {
-        if (cls === 'fix') set(i, GREEN, 170);
-        else set(i, WINE, cls.includes('sure') ? 200 : 120);
-      });
+      d.marks.forEach((cls, i) => set(i, WINE, cls.includes('sure') ? 200 : 120));
     }
     if (this.preview) this.preview.cells.forEach(i => set(i, this.preview.ok ? GREEN : WINE, 170));
     this.cellTex.needsUpdate = true;
@@ -969,25 +966,6 @@ class Board3D {
         r.scale.setScalar(0.2 + q * 1.7);
         r.material.opacity = q > 0 ? 0.9 * (1 - q) : 0;
       });
-    } else if (type === 'fixfx') {
-      const ring = new THREE.Mesh(R.geo.ring, this.basic('#4f9d75', 0.9, true));
-      ring.position.y = 0.2;
-      g.add(ring);
-      const sparks = [];
-      for (let k = 0; k < 8; k++) {
-        const sp = this.sprite(R.glow, '#8be0b0', 1, true);
-        sp.scale.setScalar(0.12);
-        sp.position.set((Math.random() - 0.5) * 0.5, 0.2, (Math.random() - 0.5) * 0.5);
-        sp.userData.v = 0.6 + Math.random() * 0.8;
-        g.add(sp);
-        sparks.push(sp);
-      }
-      fx.dur = 1.1;
-      fx.step = (p, dt) => {
-        ring.scale.setScalar(0.2 + p * 0.7);
-        ring.material.opacity = 0.9 * (1 - p);
-        sparks.forEach(sp => { sp.position.y += sp.userData.v * dt; sp.material.opacity = 1 - p; });
-      };
     } else if (type === 'cratepop') {
       const crate = new THREE.Group();
       const wood = new THREE.MeshStandardMaterial({ color: R.lin('#a7773c'), roughness: 0.7, transparent: true });

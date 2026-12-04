@@ -7,7 +7,7 @@
   <title>Schiffe versenken</title>
   <link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="../assets/base.css">
-  <link rel="stylesheet" href="style.css?v=17">
+  <link rel="stylesheet" href="style.css?v=19">
 </head>
 <body>
   <header class="topbar">
@@ -59,9 +59,9 @@
           <li><b>Sonar</b> – zeigt, wie viele Schiffsteile in einem 3×3-Gebiet liegen. Kostet keinen Zug.</li>
           <li><b>Torpedo</b> – läuft eine Reihe oder Spalte entlang bis zum ersten unbeschädigten Schiffsteil.</li>
           <li><b>Streufeuer</b> – trifft 5 Felder in Kreuzform.</li>
-          <li><b>Reparatur</b> – macht einen Treffer an einem eigenen, noch schwimmenden Schiff rückgängig.</li>
+          <li><b>Doppelschuss</b> – wirkt sofort: In diesem Zug hast du einen Schuss extra, auch nach Wasser.</li>
         </ul>
-        <p>Torpedo, Streufeuer und Reparatur ersetzen den Schuss in diesem Zug.</p>
+        <p>Torpedo und Streufeuer ersetzen den Schuss in diesem Zug. Sonar und Doppelschuss kosten keinen Zug.</p>
       </details>
     </section>
 
@@ -125,13 +125,13 @@
             <span id="coverLabel">Verdecken</span>
           </button>
         </div>
-        <!-- eigenes Feld; die Abdeckung schützt vor Blicken des Sitznachbarn -->
+        <!-- eigenes Feld; verdeckt sind nur unentdeckte Schiffe versteckt (Schutz vor Blicken des Sitznachbarn) -->
         <div class="own-area" id="ownArea">
           <div class="board" id="ownBoard"></div>
           <div class="cover" id="ownCover" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
-            <b>Deine Flotte ist verdeckt</b>
-            <small>Gedrückt halten zum Ansehen</small>
+            <b>Verdeckt</b>
+            <small>gedrückt halten zum Ansehen</small>
           </div>
         </div>
       </section>
@@ -236,9 +236,9 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"
           integrity="sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu"
           crossorigin="anonymous" defer></script>
-  <script src="engine.js?v=17" defer></script>
-  <script src="net.js?v=17" defer></script>
-  <script src="view3d.js?v=17" defer></script>
-  <script src="game.js?v=17" defer></script>
+  <script src="engine.js?v=19" defer></script>
+  <script src="net.js?v=19" defer></script>
+  <script src="view3d.js?v=19" defer></script>
+  <script src="game.js?v=19" defer></script>
 </body>
 </html>

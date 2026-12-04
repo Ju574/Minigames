@@ -98,7 +98,7 @@ const ICONS = {
   sonar: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2"/></svg>',
   torpedo: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="9.5" width="13" height="5" rx="2.5"/><path d="M16 12l5-3.5v7zM6 9.5V7M6 14.5V17"/></svg>',
   salvo: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.2"/><circle cx="12" cy="4.8" r="2.2"/><circle cx="12" cy="19.2" r="2.2"/><circle cx="4.8" cy="12" r="2.2"/><circle cx="19.2" cy="12" r="2.2"/></svg>',
-  repair: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.1L4 16.7 7.3 20l5.3-5.3a4 4 0 0 0 5.1-5.4l-2.5 2.5-2.6-.7-.7-2.6z"/></svg>',
+  double: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="4.6"/><circle cx="16" cy="12" r="4.6"/><path d="M8 9.6v4.8M5.6 12h4.8M16 9.6v4.8M13.6 12h4.8"/></svg>',
   crate: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="1.5"/><path d="M4 11h16M12 7v12M8 7l2-3h4l2 3"/></svg>',
 };
 
@@ -669,10 +669,6 @@ const effectCells = action =>
 function previewMaps() {
   const own = new Map(), enemy = new Map();
   if (!canAct() || !state.armed) return { own, enemy };
-  if (state.armed === 'repair') {
-    repairableCells(meSide().board).forEach(i => own.set(i, 'fix'));
-    return { own, enemy };
-  }
   const action = state.pending || (state.hover >= 0 ? actionFor(state.armed, state.hover) : null);
   if (action) effectCells(action).forEach(i => enemy.set(i, state.pending ? 'pv sure' : 'pv'));
   return { own, enemy };
@@ -693,27 +689,34 @@ function render() {
   el.game.dataset.players = state.sides.length;
   el.game.classList.toggle('three', three);
 
+  // Eigenes Feld verdecken (Sitznachbar soll nicht mitlesen): Dann sieht man das, was die Gegner auch
+  // wissen – Treffer, Wasser, Wracks, Effekte –, nur unentdeckte Schiffe bleiben versteckt.
+  // Beim Aufstellen und sobald ein Power-up gewählt ist, ist das Feld offen.
+  const coverOn = isCovering();
+  const covered = coverOn && !coverPeek;
+  const ownLook = covered ? 'enemy' : 'own';
+  // Sonar-Scans der Gegner auf meinem Feld
+  const scansOnMe = state.sides.flatMap((s, k) => (k === state.me ? [] : s.sonarMarks.filter(m => m.target === state.me)));
+
   renderCells(ownCells, me.board, me.lastIn, pv.own);
-  renderShips(el.ownBoard, me.board, 'own');
+  renderShips(el.ownBoard, me.board, ownLook);
+  renderSonar(el.ownBoard, scansOnMe);
   el.ownBoard.classList.toggle('placing', state.phase === 'setup');
-  el.ownBoard.classList.toggle('repairing', canAct() && state.armed === 'repair');
   el.ownWrap.classList.toggle('turn', state.phase === 'play' && state.turn === state.me);
+  el.ownArea.classList.toggle('covered', coverOn);
   renderTurnBar();
-  // Eigenes Feld verdecken (Sitznachbar soll nicht mitlesen); beim Aufstellen und Reparieren offen
-  const coverable = ['play', 'over', 'wait'].includes(state.phase);
-  const covered = coverable && settings.coverOwn && state.armed !== 'repair' && !coverPeek;
-  el.btnCover.hidden = !coverable;
+  el.btnCover.hidden = !['play', 'over', 'wait'].includes(state.phase);
   el.btnCover.setAttribute('aria-pressed', String(Boolean(settings.coverOwn)));
   el.btnCover.classList.toggle('on', Boolean(settings.coverOwn));
   el.coverLabel.textContent = settings.coverOwn ? 'Aufdecken' : 'Verdecken';
-  el.ownCover.hidden = !(coverable && settings.coverOwn && state.armed !== 'repair');
+  el.ownCover.hidden = !coverOn;
   el.ownCover.classList.toggle('peek', coverPeek);
-  if (views.own) views.own.setEnabled(three && !covered);   // verdeckt: 3D nicht zeichnen, spart Akku
+  if (views.own) views.own.setEnabled(three);
   if (three) {
     views.own.update({
-      board: me.board, which: 'own', looks: looks('own', me.board), last: me.lastIn, marks: pv.own,
-      sonar: [], phase: state.phase, selected: state.selected, radar: false, fresh: state.freshSunk,
-      clickable: state.phase === 'setup' || (canAct() && state.armed === 'repair'),
+      board: me.board, which: ownLook, looks: looks(ownLook, me.board), last: me.lastIn, marks: pv.own,
+      sonar: scansOnMe, phase: state.phase, selected: state.selected, radar: false, fresh: state.freshSunk,
+      clickable: state.phase === 'setup',
     });
   }
 
@@ -734,14 +737,14 @@ function render() {
     renderCells(slot.cells, s.board, s.lastIn, marks);
     renderShips(slot.board, s.board, 'enemy');
     renderSonar(slot.board, sonar);
-    slot.board.classList.toggle('clickable', isTarget && canAct() && state.armed !== 'repair');
+    slot.board.classList.toggle('clickable', isTarget && canAct());
     slot.board.classList.toggle('scanning', state.phase === 'play' && !s.out);
     if (slot.view) slot.view.setEnabled(three);
     if (three) {
       slot.view.update({
         board: s.board, which: 'enemy', looks: looks('enemy', s.board), last: s.lastIn, marks,
         sonar, phase: state.phase, selected: -1, radar: state.phase === 'play' && !s.out && isTarget, fresh: state.freshSunk,
-        clickable: isTarget && canAct() && state.armed !== 'repair',
+        clickable: isTarget && canAct(),
       });
     }
     renderFleet(slot.fleet, s.board, state.rules.powerups && playing ? s.inv : null);
@@ -770,18 +773,22 @@ el.btnCover.addEventListener('click', () => {
   coverPeek = false;
   render();
 });
+// Ist das eigene Feld gerade verdeckt? (nicht beim Aufstellen, nicht während ein Power-up gewählt ist)
+const isCovering = () => Boolean(settings.coverOwn) && ['play', 'over', 'wait'].includes(state.phase) && !state.armed;
 const setPeek = on => {
   if (coverPeek === on) return;
   coverPeek = on;
+  if (!on && views.own) views.own.down = null;   // 3D-Feld hat das Loslassen nicht mitbekommen
   render();
 };
-el.ownCover.addEventListener('pointerdown', e => {
-  e.preventDefault();
-  try { el.ownCover.setPointerCapture(e.pointerId); } catch (err) { /* egal */ }
+// Gedrückt halten auf dem verdeckten Feld zeigt kurz die ganze Flotte
+el.ownArea.addEventListener('pointerdown', e => {
+  if (!isCovering()) return;
+  try { el.ownArea.setPointerCapture(e.pointerId); } catch (err) { /* egal */ }
   setPeek(true);
-});
-['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => el.ownCover.addEventListener(t, () => setPeek(false)));
-el.ownCover.addEventListener('contextmenu', e => e.preventDefault());   // langes Drücken: kein Menü
+}, true);
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => el.ownArea.addEventListener(t, () => setPeek(false)));
+el.ownArea.addEventListener('contextmenu', e => { if (isCovering()) e.preventDefault(); });   // langes Drücken: kein Menü
 
 // Zugleiste: alle Spieler in Zugreihenfolge, wer dran ist, steht hervorgehoben da
 function renderTurnBar() {
@@ -935,7 +942,6 @@ function clearPreview() {
 
 function onOwnCell(i) {
   if (state.phase === 'play') {
-    if (canAct() && state.armed === 'repair' && repairableCells(meSide().board).includes(i)) submitMove(state.me, { type: 'repair', i, target: state.me });
     return;
   }
   if (state.phase !== 'setup') return;
@@ -1077,6 +1083,7 @@ function startPlay(first) {
     s.mem = {};
     s.out = false;
     s.lastTarget = null;
+    s.extra = 0;
   });
   if (state.mode === 'local') state.me = first;
   state.view = -1;
@@ -1101,6 +1108,7 @@ function actionFor(type, i) {
 
 function armPowerup(id) {
   if (!canAct() || meSide().inv[id] === 0) return;
+  if (id === 'double') { submitMove(state.me, { type: 'double', target: state.me }); return; }   // wirkt sofort
   state.armed = state.armed === id ? null : id;
   state.pending = null;
   render();
@@ -1109,13 +1117,13 @@ function armPowerup(id) {
 function onEnemyHover(i, k = 0) {
   // Vorschau nur auf dem Feld des aktuellen Ziels
   state.hover = others()[k] === state.view ? i : -1;
-  if (state.armed && state.armed !== 'repair' && canAct()) render();
+  if (state.armed && canAct()) render();
 }
 
 function onEnemyCell(i, e, k = 0) {
   if (others()[k] !== state.view) { selectSlot(k); return; }   // kleines Feld: erst zum Ziel machen
   if (!canAct()) return;
-  if (state.armed && state.armed !== 'repair') {
+  if (state.armed) {
     const action = actionFor(state.armed, i);
     if (!action) { flashStatus('Dort gibt es nichts mehr zu treffen – wähle ein anderes Ziel.'); return; }
     // Maus: Vorschau gab es schon beim Darüberfahren. Touch: erst Vorschau, zweites Tippen löst aus.
@@ -1147,7 +1155,7 @@ async function applyMove(a, action, resolve) {
   state.pending = null;
   state.busy = true;
   if (action.type === 'leave') { applyLeave(a); return; }
-  if (action.type === 'repair') { await applyRepair(a, action.i); return; }
+  if (action.type === 'double') { applyDouble(a); return; }
 
   if (action.type !== 'shot') atk.inv[action.type] = Math.max(0, atk.inv[action.type] - 1);
   render();
@@ -1270,11 +1278,15 @@ async function present(a, action, res) {
     if (atMe) showToast('Deine Flotte ist versenkt – du schaust jetzt zu.', 3500);
   }
 
-  const keep = action.type === 'shot' && hits > 0 && state.rules.bonusShot;
+  let keep = action.type === 'shot' && hits > 0 && state.rules.bonusShot;
+  let extra = false;
+  if (!keep && atk.extra > 0) { atk.extra--; keep = true; extra = true; }   // Doppelschuss
   if (keep) {
     if (sunkNames.length) await wait(T.sinkPause);
     if (game !== state.gameId) return;
-    setStatus(text + (mine ? ' Du darfst nochmal.' : ` ${nameOf(a)} schießt nochmal …`), mine ? 'mine' : 'theirs');
+    const more = extra ? (mine ? ' Doppelschuss: Du hast noch einen Schuss.' : ` ${nameOf(a)} hat noch einen Extraschuss …`)
+      : (mine ? ' Du darfst nochmal.' : ` ${nameOf(a)} schießt nochmal …`);
+    setStatus(text + more, mine ? 'mine' : 'theirs');
     continueTurn(a);
   } else {
     passTurn(a, text, describeAttack(a, d, action, res.results, sunkNames, crates, d));
@@ -1296,7 +1308,8 @@ function passTurn(a, text, foeText) {
   const next = nextAlive(a);
   const nextSide = state.sides[next];
   state.turn = next;
-  Object.values(nextSide.mem).forEach(m => { m.sonarUsed = false; });
+  state.sides[a].extra = 0;                       // nicht genutzter Extraschuss verfällt
+  Object.values(nextSide.mem).forEach(m => { m.sonarUsed = false; m.doubleUsed = false; });
 
   if (state.mode === 'local') {
     state.busy = true;
@@ -1324,18 +1337,15 @@ function passTurn(a, text, foeText) {
   if (nextSide.kind === 'ai') scheduleAi(aiDelay() + 200);
 }
 
-async function applyRepair(a, i) {
-  const game = state.gameId;
+// Doppelschuss: in diesem Zug einen Schuss extra (auch nach Wasser)
+function applyDouble(a) {
   const side = state.sides[a];
-  side.inv.repair = Math.max(0, side.inv.repair - 1);
-  if (side.kind === 'remote') side.board.shots[i] = NONE;   // anderer hat repariert: Treffer verschwindet aus meiner Ansicht
-  else repairCell(side.board, i);
-  fx(boardElOf(a), i, 'fixfx', 1000);
-  render();
-  await wait(REDUCED ? 100 : 600);
-  if (game !== state.gameId) return;
-  const text = a === state.me ? `${coord(i)} repariert.` : `${nameOf(a)} hat ${coord(i)} repariert.`;
-  passTurn(a, text, `${nameOf(a)} hat ${coord(i)} repariert.`);
+  side.inv.double = Math.max(0, side.inv.double - 1);
+  side.extra = (side.extra || 0) + 1;
+  const mine = a === state.me;
+  setStatus(mine ? 'Doppelschuss aktiv: Du hast in diesem Zug einen Schuss extra.' : `${nameOf(a)} setzt einen Doppelschuss ein.`,
+    mine ? 'mine' : 'theirs');
+  continueTurn(a);
 }
 
 // Online: jemand hat das Spiel verlassen (vom Ersteller als Zug verteilt, damit alle gleich weiterspielen)
@@ -1389,9 +1399,9 @@ async function aiTurn(game) {
   const foe = state.sides[target];
   const mem = aiMem(ai, target);
   const action = state.rules.powerups
-    ? aiDecide(foe.board, ai.board, ai.inv, settings.difficulty, mem)
+    ? aiDecide(foe.board, ai.inv, settings.difficulty, mem)
     : { type: 'shot', i: aiPickCell(foe.board, settings.difficulty, mem) };
-  action.target = action.type === 'repair' ? a : target;
+  action.target = action.type === 'double' ? a : target;
   await submitMove(a, action);
 }
 
@@ -1870,7 +1880,7 @@ function onlineSubmit(action) {
   state.armed = null;
   state.pending = null;
   render();
-  if (action.type === 'repair') {                 // braucht keine Auswertung durch andere
+  if (action.type === 'double') {                 // braucht keine Auswertung durch andere
     const rec = { from: n.seat, action, res: null };
     sendRec(m, rec);
     enqueueEntry(m, rec);
@@ -1905,7 +1915,7 @@ function onAct(msg) {
 function sendRec(m, e) {
   const n = state.net;
   if (!n) return;
-  const needsRes = !['repair', 'leave'].includes(e.action.type);
+  const needsRes = !['double', 'leave'].includes(e.action.type);
   if (needsRes && !e.res) return;                 // noch nicht ausgewertet
   n.link.send({ t: 'rec', round: n.round, m, rec: { from: e.from, action: e.action, res: e.res || null } });
 }
@@ -1949,7 +1959,7 @@ async function pump() {
 async function applyRecord(e, m) {
   const n = state.net;
   const action = e.action;
-  if (action.type === 'leave' || action.type === 'repair') return applyMove(e.from, action, null);
+  if (action.type === 'leave' || action.type === 'double') return applyMove(e.from, action, null);
   const d = action.target;
   let resolve;
   if (e.resolveHere) {

@@ -49,8 +49,9 @@ https://ju574.github.io/Minigames/
 - Zugleiste über den Feldern: alle Spieler in Zugreihenfolge, wer dran ist, ist hervorgehoben;
   zusätzlich „am Zug“-Schild und farbiger Rahmen am Feld.
 - Namen: online beim Erstellen/Beitreten (Pflicht, wird im Browser gemerkt), zu zweit am Handy beim Aufstellen.
-- „Verdecken“ am eigenen Feld: Abdeckung gegen Mitlesen des Sitznachbarn; gedrückt halten = kurz ansehen.
-  Beim Aufstellen und während einer Reparatur automatisch offen. Verdeckt wird das 3D-Feld nicht gezeichnet.
+- „Verdecken“ am eigenen Feld (gegen Mitlesen des Sitznachbarn): Dann zeigt das Feld nur, was die Gegner
+  auch wissen – Treffer, Wasser, Wracks, Effekte, gegnerische Sonar-Scans –, unentdeckte Schiffe sind versteckt.
+  Gedrückt halten = kurz alles ansehen. Beim Aufstellen und solange ein Power-up gewählt ist, ist das Feld offen.
 
 ### Schiffe versenken – Regeln
 
@@ -68,8 +69,8 @@ https://ju574.github.io/Minigames/
 - *Sonar*: zählt unbeschädigte Schiffsteile im 3×3-Gebiet, kostet keinen Zug.
 - *Torpedo*: läuft vom näheren Rand eine Reihe/Spalte entlang bis zum ersten unbeschädigten Schiffsteil.
 - *Streufeuer*: 5 Felder in Kreuzform.
-- *Reparatur*: ein Treffer an einem eigenen, noch schwimmenden Schiff wird rückgängig gemacht.
-- Torpedo, Streufeuer und Reparatur ersetzen den Schuss; danach ist der Gegner dran.
+- *Doppelschuss*: wirkt sofort – in diesem Zug ein Schuss extra, auch nach Wasser (verfällt am Zugende).
+- Torpedo und Streufeuer ersetzen den Schuss; Sonar und Doppelschuss kosten keinen Zug.
 
 ### 3 Spieler (jeder gegen jeden)
 

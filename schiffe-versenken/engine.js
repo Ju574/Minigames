@@ -25,10 +25,10 @@ const POWERUPS = {
   sonar:   { name: 'Sonar',      free: true,  hint: 'Tippe die Mitte des Suchgebiets an (3×3). Kostet keinen Zug.' },
   torpedo: { name: 'Torpedo',    free: false, hint: 'Tippe ein Feld an – der Torpedo läuft vom näheren Rand los.' },
   salvo:   { name: 'Streufeuer', free: false, hint: 'Tippe die Mitte an – trifft 5 Felder in Kreuzform.' },
-  repair:  { name: 'Reparatur',  free: false, hint: 'Tippe ein beschädigtes Feld deiner Flotte an.' },
+  double:  { name: 'Doppelschuss', free: true, hint: 'Sofort aktiv: In diesem Zug hast du einen Schuss extra – auch nach Wasser.' },
 };
 const POWERUP_IDS = Object.keys(POWERUPS);
-const emptyInventory = () => ({ sonar: 0, torpedo: 0, salvo: 0, repair: 0 });
+const emptyInventory = () => ({ sonar: 0, torpedo: 0, salvo: 0, double: 0 });
 
 /* ---------- Hilfsfunktionen ---------- */
 const idx = (r, c) => r * SIZE + c;
@@ -238,23 +238,6 @@ function applyResultsToView(view, res) {
   });
 }
 
-/* ---------- Reparatur ---------- */
-function repairableCells(board) {
-  const out = [];
-  board.ships.forEach(s => {
-    if (s && !s.sunk) s.cells.forEach(c => { if (board.shots[c] === HIT) out.push(c); });
-  });
-  return out;
-}
-
-function repairCell(board, i) {
-  const f = board.grid[i];
-  if (f === -1 || board.shots[i] !== HIT || !board.ships[f] || board.ships[f].sunk) return false;
-  board.shots[i] = NONE;
-  board.ships[f].hits--;
-  return true;
-}
-
 /* ---------- Computer-Gegner ---------- */
 function createAiMemory() {
   return { cleared: new Set(), focus: null, sonarUsed: false };
@@ -354,13 +337,13 @@ function aiPickCell(board, difficulty, mem) {
 }
 
 // Entscheidet den nächsten Zug des Computers (inklusive Power-ups)
-function aiDecide(foeBoard, ownBoard, inv, difficulty, mem) {
+function aiDecide(foeBoard, inv, difficulty, mem) {
   const { unknown, openHits } = scanBoard(foeBoard, mem);
   const chance = difficulty === 'leicht' ? 0.35 : 1;
   const use = id => inv[id] > 0 && Math.random() < chance;
 
-  const damaged = repairableCells(ownBoard);
-  if (damaged.length && use('repair')) return { type: 'repair', i: damaged[0] };
+  // Doppelschuss gleich zu Beginn des Zuges einsetzen
+  if (!mem.doubleUsed && use('double')) { mem.doubleUsed = true; return { type: 'double' }; }
 
   if (!openHits.length && unknown.length) {
     const score = difficulty === 'schwer'

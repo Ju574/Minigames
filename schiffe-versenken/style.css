@@ -754,14 +754,6 @@ body {
 /* Wirkungsbereich als Vorschau */
 .cell.pv { background: rgba(194,55,91,.18); box-shadow: inset 0 0 0 1.5px rgba(194,55,91,.65); }
 .cell.pv.sure { background: rgba(194,55,91,.32); box-shadow: inset 0 0 0 2px var(--accent-hi); }
-.board.repairing .cell.fix { cursor: pointer; }
-.cell.fix::before {
-  border-radius: 3px;
-  background: rgba(79,157,117,.25);
-  box-shadow: inset 0 0 0 2px var(--ok);
-  animation: fixPulse 1.2s ease-in-out infinite;
-}
-@keyframes fixPulse { 50% { opacity: .45; } }
 
 /* Gefundene Kiste */
 .cell.crate::after { opacity: .35; }
@@ -840,18 +832,6 @@ body {
 }
 .fx.ping::after { opacity: 0; border-color: rgba(150,220,230,.6); animation-delay: .3s; }
 @keyframes ping { from { transform: scale(.2); opacity: 1; } to { transform: scale(3.2); opacity: 0; } }
-.fx.fixfx::before {
-  width: 90%; height: 90%;
-  margin: -45% 0 0 -45%;
-  background: radial-gradient(circle, rgba(120,220,160,.75), transparent 70%);
-  animation: boom .9s ease-out forwards;
-}
-.fx.fixfx::after {
-  width: 60%; height: 60%;
-  margin: -30% 0 0 -30%;
-  border: 2px solid var(--ok);
-  animation: shock .9s ease-out forwards;
-}
 .fx.cratepop svg {
   position: absolute;
   left: 10%; top: 10%;
@@ -992,7 +972,7 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .water .caustic, .water .sheen, .radar::before,
   .ship-model.afloat svg, .ship-model .foam,
-  .cell.hit::after, .cell.sunk::after, .cell.fix::before,
+  .cell.hit::after, .cell.sunk::after,
   .power-btn.has:not(:disabled) { animation: none; }
   .cell .m { display: none; }
   .fx { display: none; }
@@ -1162,3 +1142,29 @@ body {
   .game[data-players="3"] .turn-arrow { display: none; }
   .game[data-players="3"] .board-wrap:is(.side, .own).turn .board-head h2::after { content: "dran"; margin-left: 4px; padding: 1px 6px; font-size: .58rem; }
 }
+
+/* Verdeckt: kein Deckel mehr, nur ein Hinweis – Treffer, Wasser und Effekte bleiben sichtbar */
+.cover {
+  inset: auto auto 10px 50%;
+  transform: translateX(-50%);
+  flex-direction: row;
+  gap: 6px;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  padding: 5px 12px 5px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(194,55,91,.45);
+  background: rgba(20,22,26,.82);
+  backdrop-filter: blur(3px);
+  pointer-events: none;
+  cursor: default;
+  touch-action: auto;
+}
+.cover svg { width: 16px; height: 16px; }
+.cover b { font-size: .8rem; }
+.cover small { font-size: .72rem; }
+.cover.peek { opacity: 0; }
+.game[data-players="3"] .own .cover { bottom: 6px; padding: 3px 8px 3px 6px; }
+.game[data-players="3"] .own .cover small { display: none; }
+.game[data-players="3"] .own .cover svg { width: 13px; height: 13px; }
+.own-area.covered { cursor: zoom-in; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
