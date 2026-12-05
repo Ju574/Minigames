@@ -11,6 +11,7 @@ https://ju574.github.io/Minigames/
 | Schiffe versenken | `schiffe-versenken/` | gegen Computer (Leicht / Normal / Schwer), zu zweit an einem Handy, online; Power-ups |
 | Fünf in einer Reihe | `fuenf-in-einer-reihe/` | 15×15, gegen Computer (Leicht/Normal/Schwer), an einem Handy, online |
 | Ultimate Tic-Tac-Toe | `ultimate-tic-tac-toe/` | gegen Computer (Monte-Carlo-Suche, 3 Stufen), an einem Handy, online |
+| Sternhalma | `sternhalma/` | 2, 3, 4 oder 6 Spieler; gegen Computer, an einem Handy (Plätze wahlweise Computer), online (freie Plätze spielt der Computer) |
 
 ## Aufbau
 
@@ -24,10 +25,21 @@ https://ju574.github.io/Minigames/
 - `shell.js` / `shell.css` – Menü (Computer / an einem Handy / online), Spieleranzahl, Computerstärke,
   Namen, Online-Lobby mit Code und Link, Zugleiste, Statuszeile, Spielende, „Nochmal“/Revanche.
   Ein Spiel liefert nur `engine` (init, valid, apply, result, ai, optional mask) und `view` (mount, render).
+  Mit `fillAi: true` darf online mit weniger Leuten gestartet werden (freie Plätze spielt der Computer des
+  Gastgebers) und an einem Handy kann jeder Platz auf „Computer“ gestellt werden.
 - `online.js` – Online-Raum: Der Gastgeber führt das Spiel, Gäste schicken Züge, der Gastgeber verteilt
   den Stand (alle 4 s wiederholt, verlorene Nachrichten heilen so). Verlässt bei 3+ Spielern jemand
   das Spiel, übernimmt der Computer den Platz. Kanalname `mg-<spiel>-<code>`.
 - Schiffe versenken nutzt dieses Gerüst (noch) nicht, sondern seinen eigenen Code.
+
+### Sternhalma – Regeln im Spiel
+
+- Sternbrett mit 121 Löchern (axiale Sechseck-Koordinaten), je Spieler 10 Figuren.
+- Startspitzen: 2 Spieler gegenüber, 3 Spieler jede zweite Spitze, 4 Spieler zwei Paare, 6 alle.
+- Gegen Blockieren: Ziel zählt als voll, wenn alle 10 Löcher besetzt sind und mindestens 7 eigene Figuren darin stehen.
+- Notbremse nach 160 Zügen pro Spieler: Es gewinnt, wer die meisten Figuren im Ziel hat.
+- Online steht die eigene Startspitze immer unten (Brett wird gedreht).
+- Computer: bewertet Fortschritt Richtung Ziel, bestraft Nachzügler; *Schwer* denkt den eigenen Folgezug mit.
 
 ## Hinweise für die Weiterarbeit
 

@@ -130,10 +130,17 @@ body {
 .dlg h2 { margin: 0 0 12px; font-size: 1.25rem; }
 .dlg p { color: var(--text-dim); margin: 0 0 18px; }
 .end-title.win { color: var(--ok); }
-.names-list { display: grid; gap: 8px; margin-bottom: 18px; }
+.names-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-bottom: 18px; }
 .name-row { display: flex; align-items: center; gap: 10px; }
 .name-row i { flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--pc); }
-.name-row input { flex: 1; min-width: 0; }
+.name-row input { flex: 1; min-width: 0; width: 100%; }
+.name-row input:disabled { opacity: .45; }
+.kind-btn {
+  flex: none; min-width: 88px; padding: 8px 10px; border-radius: 10px;
+  border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+  font: inherit; font-size: .85rem; font-weight: 600; cursor: pointer;
+}
+.kind-btn[data-ai="1"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-hi); }
 
 /* ---------- Kurzmeldung, Konfetti ---------- */
 .toast {

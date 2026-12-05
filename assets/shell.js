@@ -42,7 +42,7 @@ const GameShell = (() => {
   function start(cfg) {
     const engine = cfg.engine, view = cfg.view;
     const st = storeFor(cfg.id);
-    const prefs = Object.assign({ count: cfg.counts[0], level: 'normal', localNames: [] }, st.get('prefs', {}));
+    const prefs = Object.assign({ count: cfg.counts[0], level: 'normal', localNames: [], localAi: [] }, st.get('prefs', {}));
     if (!cfg.counts.includes(prefs.count)) prefs.count = cfg.counts[0];
     const stats = Object.assign({ wins: 0, losses: 0 }, st.get('stats', {}));
     const savePrefs = () => st.set('prefs', prefs);
@@ -324,7 +324,7 @@ const GameShell = (() => {
       }
       el.statusText.textContent = title + (res.text ? ' – ' + res.text : '');
       el.status.classList.remove('mine', 'theirs');
-      openEnd(title, text.trim(), iWon || (S.mode === 'local' && winners.length > 0));
+      openEnd(title, text.trim(), iWon || (S.mode === 'local' && winners.some(w => S.players[w].kind === 'human')));
     }
 
     function openEnd(title, text, celebrate, againLabel) {
@@ -393,6 +393,21 @@ const GameShell = (() => {
         input.placeholder = `Spieler ${k + 1}`;
         input.value = prefs.localNames[k] || '';
         row.append(dot, input);
+        if (cfg.fillAi) {
+          // Platz wahlweise vom Computer spielen lassen
+          const kind = document.createElement('button');
+          kind.type = 'button';
+          kind.className = 'kind-btn';
+          const set = ai => {
+            kind.dataset.ai = ai ? '1' : '';
+            kind.textContent = ai ? 'Computer' : 'Mensch';
+            kind.setAttribute('aria-pressed', String(ai));
+            input.disabled = ai;
+          };
+          set(Boolean(prefs.localAi[k]));
+          kind.addEventListener('click', e => { e.preventDefault(); set(!kind.dataset.ai); });
+          row.appendChild(kind);
+        }
         el.namesList.appendChild(row);
       }
       el.namesDlg.returnValue = '';
@@ -401,11 +416,15 @@ const GameShell = (() => {
 
     el.namesDlg.addEventListener('close', () => {
       if (el.namesDlg.returnValue !== 'ok') return;
-      const inputs = [...el.namesList.querySelectorAll('input')];
-      const names = inputs.map((inp, k) => cleanName(inp.value) || `Spieler ${k + 1}`);
+      const rows = [...el.namesList.querySelectorAll('.name-row')];
+      const names = rows.map((row, k) => cleanName(row.querySelector('input').value) || `Spieler ${k + 1}`);
+      const ai = rows.map(row => Boolean(row.querySelector('.kind-btn[data-ai="1"]')));
+      if (ai.every(Boolean)) ai[0] = false;   // mindestens ein Mensch
       prefs.localNames = names;
+      prefs.localAi = ai;
       savePrefs();
-      S.players = names.map(name => ({ name, kind: 'human' }));
+      let c = 0;
+      S.players = names.map((name, k) => (ai[k] ? { name: `Computer ${++c}`, kind: 'ai' } : { name, kind: 'human' }));
       S.me = 0;
       newGame();
     });
@@ -507,29 +526,40 @@ const GameShell = (() => {
         el.list.appendChild(li);
       });
       const n = names.length;
-      const ok = cfg.counts.includes(n);
+      const ok = canStart(n);
       const max = Math.max(...cfg.counts);
+      const fill = seatCount(n) - n;
       el.go.hidden = !host || cfg.counts.length === 1;
       el.go.disabled = !ok;
       if (host) {
         el.lobbyStatus.textContent = cfg.counts.length === 1
           ? `Warte auf Mitspieler … (${n} von ${max})`
-          : ok ? `${n} Spieler – du kannst starten oder auf weitere warten.` : `Möglich sind ${cfg.counts.join(', ')} Spieler. Warte auf weitere …`;
+          : !ok ? (cfg.fillAi ? 'Warte auf Mitspieler …' : `Möglich sind ${cfg.counts.join(', ')} Spieler. Warte auf weitere …`)
+          : fill > 0 ? `${n} Spieler – beim Start ${fill === 1 ? 'kommt 1 Computer' : `kommen ${fill} Computer`} dazu. Du kannst starten oder auf weitere warten.`
+          : `${n} Spieler – du kannst starten oder auf weitere warten.`;
         if (cfg.counts.length === 1 && n === max) hostStartGame();
       } else {
         el.lobbyStatus.textContent = 'Verbunden – warte, bis der Gastgeber startet …';
       }
     }
 
-    el.go.addEventListener('click', () => { if (S.room && cfg.counts.includes(S.room.roster.length)) hostStartGame(); });
+    // Online: Mit fillAi darf der Gastgeber mit 2 bis max Leuten starten, freie Plätze spielt der Computer
+    const canStart = n => (cfg.fillAi ? n >= 2 && n <= Math.max(...cfg.counts) : cfg.counts.includes(n));
+    const seatCount = n => (cfg.fillAi ? cfg.counts.find(c => c >= n) || n : n);
+    const fillNames = (humans, seats) => Array.from({ length: seats - humans }, (_, i) => (seats - humans === 1 ? 'Computer' : `Computer ${i + 1}`));
+
+    el.go.addEventListener('click', () => { if (S.room && canStart(S.room.roster.length)) hostStartGame(); });
 
     function hostStartGame() {
       const room = S.room;
+      const names = room.nameList();
+      const seats = seatCount(names.length);
       S.mode = 'online';
-      S.players = room.nameList().map((name, k) => ({ name, kind: k === 0 ? 'human' : 'remote' }));
+      S.players = names.map((name, k) => ({ name, kind: k === 0 ? 'human' : 'remote' }))
+        .concat(fillNames(names.length, seats).map(name => ({ name, kind: 'ai', level: prefs.level })));
       S.me = 0;
       newGame();
-      room.start(seat => (engine.mask && seat >= 0 ? engine.mask(S.state, seat) : S.state));
+      room.start(seat => (engine.mask && seat >= 0 ? engine.mask(S.state, seat) : S.state), { seats });
     }
 
     function hostIntent(seat, move) {
@@ -560,7 +590,9 @@ const GameShell = (() => {
       if (el.endDlg.open) el.endDlg.close();
       S.mode = 'online';
       S.gameId++;
-      S.players = info.names.map((name, k) => ({ name, kind: k === info.seat ? 'human' : 'remote' }));
+      const seats = Math.min(8, Math.max(info.names.length, Number(info.extra && info.extra.seats) || 0));
+      S.players = info.names.map((name, k) => ({ name, kind: k === info.seat ? 'human' : 'remote' }))
+        .concat(fillNames(info.names.length, seats).map(name => ({ name, kind: 'remote' })));
       S.me = info.seat;
       S.state = null;
       S.vis = null;
