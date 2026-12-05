@@ -577,6 +577,8 @@ const engine = {
       if (e.k === 'card') wait += 1500;
       if (e.k === 'jail') wait += 700;
       if (e.k === 'offer' || e.k === 'counter' || e.k === 'accept') wait += 500;
+      if (e.k === 'build') wait += e.l >= MAX_LEVEL ? 1400 : 800;
+      if (e.k === 'sell') wait += 400;
     });
     wait = Math.min(wait * speed(), 4000 * speed());
     return wait ? new Promise(res => setTimeout(() => res(m), wait)) : m;
@@ -965,6 +967,10 @@ const view = (() => {
   const cells = [];
   let tokenEls = [], timers = [];
   let current = null, prev = null, sel = -1, fieldsOf = null;
+  // 3D-Ansicht in der Feldkarte (eigene kleine WebGL-Darstellung aus scene3d.js)
+  let scene3d = null, no3d = false, use3d = true, buildAnim = null, stageEl = null, stageLbl = null, stageHint = null;
+  try { use3d = localStorage.getItem('handelsherren.3d') !== '0'; } catch (e) { /* egal */ }
+  const can3d = () => !no3d && Boolean(window.HH3D) && window.HH3D.supported();
   let lastOwner = null, lastLevel = null, lastActive = -1;
   let plEls = [], shownCash = [], cashRun = [];
   const T = { dlg: null, partner: -1, give: new Set(), get: new Set(), mode: 'offer' };
@@ -1091,7 +1097,7 @@ const view = (() => {
 
   function reset() {
     stopAnims();
-    prev = null; current = null; sel = -1; fieldsOf = null;
+    prev = null; current = null; sel = -1; fieldsOf = null; buildAnim = null;
     lastOwner = null; lastLevel = null; lastActive = -1;
     plEls = []; shownCash = [];
     if (playersEl) playersEl.innerHTML = '';
@@ -1730,7 +1736,21 @@ const view = (() => {
       pr.textContent = fmt(F.p);
       head.appendChild(pr);
     }
+    const town = F.t === 'town';
+    if (town && can3d()) {
+      const tg = make('button', 'fi-3d', '3D');
+      tg.type = 'button';
+      tg.setAttribute('aria-pressed', String(use3d));
+      tg.title = use3d ? '3D-Ansicht ausblenden' : '3D-Ansicht zeigen';
+      tg.addEventListener('click', () => {
+        use3d = !use3d;
+        try { localStorage.setItem('handelsherren.3d', use3d ? '1' : '0'); } catch (e) { /* egal */ }
+        renderInfo();
+      });
+      head.appendChild(tg);
+    }
     info.appendChild(head);
+    if (town && use3d && can3d()) show3d(st, f);
 
     if (!isProp(f)) {
       const p = make('p', 'fi-text');
@@ -1817,6 +1837,41 @@ const view = (() => {
       btns.append(button('Um dieses Feld handeln', () => openTrade(o, f)));
     }
     if (btns.children.length) info.appendChild(btns);
+  }
+
+  /* --- 3D-Ansicht: Bauplatz der Stadt, Häuser und Burg entstehen Stück für Stück --- */
+  function stage() {
+    if (scene3d) return true;
+    try {
+      scene3d = window.HH3D.create({
+        reduced: ctx.reduced,
+        onLost: () => { scene3d = null; stageEl = null; no3d = true; renderInfo(); },
+        onDrag: () => { if (stageHint) stageHint.hidden = true; },
+      });
+    } catch (e) { scene3d = null; }
+    if (!scene3d) { no3d = true; return false; }
+    stageEl = make('div', 'fi-stage');
+    stageLbl = make('span', 'fi-lvl');
+    stageHint = make('span', 'fi-hint', 'Ziehen zum Drehen');
+    stageEl.append(scene3d.canvas, stageLbl, stageHint);
+    scene3d.canvas.setAttribute('role', 'img');
+    return true;
+  }
+  function show3d(st, f) {
+    if (!stage()) return;
+    const o = st.owner[f], l = st.level[f];
+    const what = o < 0 ? 'Frei – zu kaufen' : l >= MAX_LEVEL ? 'Burg' : l === 0 ? 'Bauplatz' : l === 1 ? '1 Haus' : `${l} Häuser`;
+    stageLbl.textContent = what + (st.mort[f] ? ' · verpfändet' : '');
+    stageEl.classList.toggle('mort', Boolean(st.mort[f]));
+    scene3d.canvas.setAttribute('aria-label', `3D-Ansicht von ${FIELDS[f].name}: ${stageLbl.textContent}`);
+    info.appendChild(stageEl);
+    // Gerade gebaut oder abgerissen: einmal von der alten Stufe aus zeigen
+    let from;
+    if (buildAnim && buildAnim.f === f && buildAnim.moves === st.moves && !ctx.reduced) { from = buildAnim.from; buildAnim = null; }
+    scene3d.show({
+      id: f, group: FIELDS[f].g, color: fieldColor(f), level: l,
+      owner: o >= 0 ? colorOf(o) : null, from, spd: speed(),
+    });
   }
 
   /* --- Felder eines Spielers (eigene oder angetippter Spieler) --- */
@@ -2462,6 +2517,11 @@ const view = (() => {
       const mover = (st.ev || []).filter(e => e.k === 'move' || e.k === 'jail').pop();
       if (mover) sel = st.pos[mover.s];
       else if (!old) sel = -1;
+      const bld = old && old.n === st.n ? (st.ev || []).filter(e => e.k === 'build' || e.k === 'sell').pop() : null;
+      if (bld && FIELDS[bld.f].t === 'town') {
+        sel = bld.f;
+        buildAnim = { f: bld.f, from: old.level[bld.f], moves: st.moves };
+      }
       stopAnims();
       const same = old && old.n === st.n ? old : null;
       const start = paintDice(st, Boolean(same) && (st.ev || []).some(e => e.k === 'roll'));
@@ -2535,6 +2595,8 @@ GameShell.start({
     <li><b>Handeln:</b> Biete anderen Felder und Taler an, sie nehmen an oder lehnen ab. Felder einer Gruppe mit Gebäuden kann man nicht handeln.</li></ul>
     <p>Musst du zahlen, öffnet sich das <b>Zahlfenster</b>: Es zeigt, an wen und wofür. Fehlt Geld, verpfände Felder oder reiße Gebäude ab –
     oder tippe auf <b>Automatisch</b>, dann wird das Günstigste zuerst verpfändet und verkauft. Reicht auch alles zusammen nicht, bist du pleite.</p>
+    <p>In der Feldkarte zeigt eine <b>3D-Ansicht</b> die Stadt – jede Farbgruppe hat ihren eigenen Baustil,
+    und wenn jemand baut, entstehen Häuser und Burg dort Stück für Stück. Mit dem Knopf „3D“ lässt sie sich ausblenden.</p>
     <p>Bei „Bis Pleite“ gewinnt, wer übrig bleibt. Damit jede Partie ein Ende findet, gibt es dort die <b>Teuerung</b>:
     Ab Runde ${INFL_FROM} steigen alle Mieten alle ${INFL_EVERY} Runden um die Hälfte.
     Bei 15 oder 30 Runden gewinnt nach der letzten Runde das größte Vermögen (Bargeld, Felder, Gebäude).

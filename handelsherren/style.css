@@ -827,3 +827,30 @@ button.fcard { cursor: pointer; transition: border-color .15s, background-color 
 /* Teuerung bei „Bis Pleite“ */
 .round.teuer { color: #ff9aa9; }
 .fi-text.teuer { color: #ffb3c1; }
+
+/* --- 3D-Ansicht in der Feldkarte --- */
+.fi-3d {
+  flex: none; align-self: center; min-width: 40px; min-height: 30px; padding: 4px 10px;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2);
+  color: var(--text-dim); font: 700 .74rem/1 var(--font); letter-spacing: .04em; cursor: pointer;
+}
+.fi-3d[aria-pressed="true"] { border-color: var(--accent-hi); background: var(--accent-soft); color: var(--text); }
+.fi-3d:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
+.fi-stage {
+  position: relative; height: clamp(180px, 50vw, 230px); margin: 0 -12px 0 -11px;
+  border-block: 1px solid var(--border);
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgba(194, 55, 91, .13), transparent 60%),
+    linear-gradient(#24262b, #1a1b1e);
+}
+.fi-stage canvas { display: block; width: 100%; height: 100%; touch-action: pan-y; cursor: grab; }
+.fi-stage canvas:active { cursor: grabbing; }
+.fi-stage.mort canvas { filter: saturate(.3) brightness(.75); }
+.fi-lvl, .fi-hint {
+  position: absolute; pointer-events: none; padding: 3px 9px; border-radius: 999px;
+  background: rgba(20, 21, 23, .72); font-size: .74rem;
+}
+.fi-lvl { left: 9px; top: 8px; font-weight: 700; }
+.fi-stage.mort .fi-lvl { color: #ffb3c1; }
+.fi-hint { right: 9px; bottom: 8px; color: var(--text-dim); font-size: .68rem; }
+@media (min-width: 900px) { .fi-stage { height: 220px; } }
