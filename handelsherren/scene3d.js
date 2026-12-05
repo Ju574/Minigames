@@ -1,6 +1,7 @@
 /* Handelsherren – 3D-Ansicht in der Feldkarte
    Eigene kleine WebGL-Darstellung ohne fremde Bibliothek: ein Bauplatz, auf dem Häuser und
    am Ende eine Burg Stück für Stück entstehen – je Farbgruppe in eigenem Baustil.
+   Handelswege, Betriebe und Sonderfelder haben je ein eigenes kleines Modell mit etwas Bewegung.
    Nur Darstellung; die Spielregeln wissen davon nichts. */
 'use strict';
 
@@ -205,24 +206,41 @@ void main() {
 
     const world = grp();
     const flags = [];
+    const wave = n => { flags.push(n); return n; };
     let tile, strip, decoGrp, sign, pennant, pole;
+    let ticks = [];   // kleine Bewegungen der Felder (Fähre, Mühlrad …), je Bild aufgerufen
 
     /* --- Bauplatz: Wiese, Farbstreifen der Gruppe, Weg, Bäume, je Stil etwas Beiwerk --- */
-    function buildGround(st, color) {
+    function resetWorld() {
       world.kids = [];
       flags.length = 0;
       madeFlags.splice(0).forEach(n => gl.deleteBuffer(n.g.buf));
+      ticks = [];
+      decoGrp = null;
+    }
+    function tree(W, x, z, kind, i = 0) {
+      W.push(Bx(0.1, 0.28, 0.1, '#5a3d26', x, 0, z));
+      if (kind === 'round') W.push(Ba(0.36, '#3f6b37', x, 0.62, z));
+      else if (kind === 'pine') W.push(Cy(0.3 + (i % 2) * 0.06, 0, 0.95, 7, '#2f4d33', x, 0.22, z));
+      else W.push(Cy(0.3 + (i % 2) * 0.06, 0, 0.75, 7, '#3d5e2e', x, 0.22, z));
+    }
+    // Schild „zu verkaufen“ für freie Felder, Wimpel in der Farbe des Besitzers
+    function markers(at) {
+      sign = grp(at[0], 0, at[1]);
+      sign.kids.push(Bx(0.06, 0.55, 0.06, WOOD, 0, 0, 0), Bx(0.5, 0.26, 0.04, '#d8c7a0', 0, 0.3, 0.035), Bx(0.1, 0.1, 0.02, '#c2375b', 0, 0.38, 0.06));
+      pole = Cy(0.025, 0.025, 1.0, 5, '#3a3a3a', -1.95, 0, 1.95);
+      pennant = wave(flagNode(0.42, 0.24, '#c2375b', -1.95, 0.86, 1.95));
+      world.kids.push(sign, pole, pennant);
+    }
+    function buildGround(st, color) {
+      resetWorld();
       tile = Bx(4.6, 0.4, 4.6, st.tile, 0, -0.4, 0, { sh: false });
       strip = Bx(4.62, 0.42, 0.34, color, 0, -0.41, -2.15, { sh: false });
       world.kids.push(tile, strip);
       world.kids.push(Bx(st.deco === 'plaza' ? 1.3 : 0.55, 0.004, st.deco === 'plaza' ? 1.6 : 1.5, st.deco === 'plaza' ? '#8a857a' : '#8d7653', 0, 0, 1.5, { sh: false }));
-      const pine = st.deco === 'rocks';
+      const kind = st.deco === 'hedge' ? 'round' : st.deco === 'rocks' ? 'pine' : 'cone';
       const trees = st.deco === 'river' ? [[-1.95, -0.35], [-1.98, 0.75]] : [[-1.95, -0.35], [2.0, 0.45], [-1.98, 0.75]];
-      trees.forEach(([x, z], i) => {
-        world.kids.push(Bx(0.1, 0.28, 0.1, '#5a3d26', x, 0, z));
-        if (st.deco === 'hedge') world.kids.push(Ba(0.36, '#3f6b37', x, 0.62, z));
-        else world.kids.push(Cy(0.3 + (i % 2) * 0.06, 0, pine ? 0.95 : 0.75, 7, pine ? '#2f4d33' : '#3d5e2e', x, 0.22, z));
-      });
+      trees.forEach(([x, z], i) => tree(world.kids, x, z, kind, i));
       decoGrp = grp();
       world.kids.push(decoGrp);
       const D = decoGrp.kids;
@@ -259,13 +277,7 @@ void main() {
           break;
         default: break;
       }
-      // Schild „zu verkaufen“ für freie Felder, Wimpel in der Farbe des Besitzers
-      sign = grp(0.85, 0, 1.75);
-      sign.kids.push(Bx(0.06, 0.55, 0.06, WOOD, 0, 0, 0), Bx(0.5, 0.26, 0.04, '#d8c7a0', 0, 0.3, 0.035), Bx(0.1, 0.1, 0.02, '#c2375b', 0, 0.38, 0.06));
-      pole = Cy(0.025, 0.025, 1.0, 5, '#3a3a3a', -1.95, 0, 1.95);
-      pennant = flagNode(0.42, 0.24, '#c2375b', -1.95, 0.86, 1.95);
-      flags.push(pennant);
-      world.kids.push(sign, pole, pennant);
+      markers([0.85, 1.75]);
     }
 
     /* --- Häuser --- */
@@ -412,6 +424,382 @@ void main() {
       return [-1.3, 1.6, -0.45];
     }
 
+    /* --- Alle anderen Felder: Handelswege, Betriebe und Sonderfelder --- */
+    const TAU = Math.PI * 2;
+    const ROAD = '#8d7653', COBBLE = '#8a857a', PLASTER = '#ece2cb', RED = '#b4513f', SLATE = '#5e6c7c', WINE = '#c2375b', DARK = '#1c1a19';
+    const patch = (W, w, d, col, x, z, ry = 0, h = 0.004) => W.push(Bx(w, h, d, col, x, 0, z, { sh: false, ry }));
+    const water = (W, w, d, x, z, col = WATER) => W.push(Bx(w, 0.006, d, col, x, 0, z, { sh: false, em: 0.15 }));
+    const sack = (W, x, z, col = '#d8c7a0', y = 0) => W.push(Cy(0.12, 0.08, 0.28, 7, col, x, y, z));
+    const crate = (W, x, z, y = 0) => W.push(Bx(0.22, 0.22, 0.22, '#8a6a48', x, y, z));
+    function barrel(W, x, z, y = 0) {
+      W.push(Cy(0.11, 0.11, 0.26, 8, '#8a5a32', x, y, z), Cy(0.115, 0.115, 0.03, 8, '#3a3a3a', x, y + 0.05, z), Cy(0.115, 0.115, 0.03, 8, '#3a3a3a', x, y + 0.18, z));
+    }
+    // kleines Haus, First entlang x, Tür nach vorn
+    function hut(W, x, z, ry, w, d, h, wall, roof, o = {}) {
+      const g = grp(x, 0, z, ry), dx = o.dx || 0;
+      g.kids.push(Bx(w, h, d, wall, 0, 0, 0), Rf(d + 0.12, o.rh || 0.5, w + 0.12, roof, 0, h, 0, { ry: Math.PI / 2 }));
+      g.kids.push(Bx(o.door || 0.22, o.doorH || 0.34, 0.03, DOOR, dx, 0, d / 2 + 0.01));
+      if (w > 0.8) [-0.38, 0.38].forEach(wx => { if (Math.abs(dx + wx) < w / 2 - 0.1) g.kids.push(Bx(0.16, 0.14, 0.03, GLASS, dx + wx, 0.22, d / 2 + 0.01, { em: 0.45 })); });
+      if (o.chimney) g.kids.push(Bx(0.14, 0.4, 0.14, STONE, w * 0.28, h + 0.12, -d * 0.2));
+      W.push(g);
+      return g;
+    }
+    // Figur mit Kopf, wahlweise Hut, Stab, Speer und Schild (vorn = +z)
+    function person(W, col, x, z, o = {}) {
+      const g = grp(x, o.y || 0, z, o.ry || 0);
+      g.kids.push(Cy(0.1, 0.065, 0.34, 6, col, 0, 0, 0), Ba(0.07, '#e2b993', 0, 0.41, 0));
+      if (o.hat) g.kids.push(Cy(0.1, 0, 0.12, 6, o.hat, 0, 0.44, 0));
+      if (o.staff) g.kids.push(Cy(0.015, 0.015, 0.58, 4, WOOD, 0.11, 0, 0.03));
+      if (o.spear) g.kids.push(Cy(0.015, 0.015, 0.78, 4, WOOD, 0.11, 0, 0.03), Cy(0.03, 0, 0.12, 4, '#c9ced6', 0.11, 0.78, 0.03));
+      if (o.shield) g.kids.push(Bx(0.15, 0.2, 0.03, o.shield, -0.03, 0.1, 0.09));
+      if (W) W.push(g);
+      return g;
+    }
+    // Pferd, schaut nach +x
+    function horse(W, col, x, z, ry) {
+      const g = grp(x, 0, z, ry), dk = shade(col, 0.75);
+      g.kids.push(Bx(0.46, 0.17, 0.17, col, 0, 0.24, 0));
+      [[-0.17, -0.055], [-0.17, 0.055], [0.17, -0.055], [0.17, 0.055]].forEach(([a, b]) => g.kids.push(Bx(0.05, 0.25, 0.05, dk, a, 0, b)));
+      g.kids.push(Bx(0.09, 0.24, 0.1, col, 0.2, 0.32, 0, { rz: -0.6 }), Bx(0.2, 0.09, 0.09, col, 0.37, 0.46, 0), Bx(0.04, 0.18, 0.05, dk, -0.22, 0.38, 0, { rz: 2.6 }));
+      if (W) W.push(g);
+      return g;
+    }
+    // Rauch aus einem Schornstein
+    function smoke(W, x, y, z) {
+      const ps = [];
+      for (let i = 0; i < 4; i++) { const p = Ba(0.07, '#b9b5ad', x, y, z, { sh: false }); p.a = 0; W.push(p); ps.push(p); }
+      ticks.push(t => ps.forEach((p, i) => {
+        const q = ((t / 2600) + i / 4) % 1;
+        p.x = x + Math.sin(q * 5) * 0.06; p.y = y + q * 0.75; p.z = z - q * 0.12;
+        p.s = 0.07 * (0.7 + q * 1.4); p.a = t ? 0.5 * (1 - q) : 0;
+      }));
+    }
+    // Rad mit Achse entlang z, Mitte bei (x, y, z)
+    const wheel = (W, r, x, y, z) => W.push(Cy(r, r, 0.04, 8, '#5a3d26', x, y, z, { ry: Math.PI / 2, rz: Math.PI / 2 }));
+
+    const MODELS = {
+      // Stadttor: Tor mit zwei Türmen in der Stadtmauer, dahinter Dächer, davor die Truhe mit dem Marktgeld
+      gate: { tile: '#5d7240', trees: [[-1.95, 1.0], [1.95, 1.55, 'round'], [-1.6, 1.8, 'round']], build(W) {
+        const S1 = '#9d988d', S2 = '#8a857c', RF = '#7a2433';
+        patch(W, 0.95, 4.58, COBBLE, 0, 0);
+        hut(W, -1.45, -1.45, 0, 1.0, 0.7, 0.75, PLASTER, RED, { chimney: true });
+        smoke(W, -1.45 + 0.28, 1.27, -1.59);
+        hut(W, 1.45, -1.5, 0, 0.9, 0.7, 0.95, '#e4e0d6', SLATE);
+        hut(W, 0, -1.65, 0, 0.8, 0.6, 1.0, PLASTER, '#b38c4e');
+        [-1, 1].forEach(sx => {
+          W.push(Bx(1.45, 0.9, 0.3, S1, sx * 1.56, 0, -0.4));
+          for (let x = 0.98; x < 2.25; x += 0.28) W.push(Bx(0.14, 0.14, 0.3, S1, sx * x, 0.9, -0.4));
+          W.push(Cy(0.42, 0.46, 1.6, 10, S1, sx * 0.78, 0, -0.4), Cy(0.52, 0, 0.75, 10, RF, sx * 0.78, 1.6, -0.4));
+          W.push(Cy(0.02, 0.02, 0.55, 5, '#3a3a3a', sx * 0.78, 2.3, -0.4), wave(flagNode(0.44, 0.26, WINE, sx * 0.78, 2.72, -0.4)));
+        });
+        W.push(Bx(1.15, 1.3, 0.62, S2, 0, 0, -0.4));
+        [-0.45, -0.15, 0.15, 0.45].forEach(x => W.push(Bx(0.15, 0.15, 0.62, S2, x, 1.3, -0.4)));
+        W.push(Bx(0.56, 0.78, 0.64, DARK, 0, 0, -0.4));
+        [-0.18, -0.06, 0.06, 0.18].forEach(x => W.push(Bx(0.025, 0.36, 0.025, '#4a4a4a', x, 0.42, -0.065)));
+        W.push(Bx(0.3, 0.38, 0.02, WINE, 0, 0.84, -0.08), Bx(0.1, 0.1, 0.01, GOLD, 0, 0.98, -0.065));
+        person(W, RF, 0.62, 0.2, { spear: true, shield: WINE, hat: '#6a6e76' });
+        W.push(Bx(0.34, 0.2, 0.24, '#6b4a2e', 1.35, 0, 0.75), Bx(0.35, 0.04, 0.25, GOLD, 1.35, 0.2, 0.75));
+        [[1.27, 0.7, 3], [1.4, 0.8, 2], [1.42, 0.66, 4]].forEach(([x, z, k]) => W.push(Cy(0.055, 0.055, k * 0.03, 8, GOLD, x, 0.24, z, { em: 0.25 })));
+      } },
+      // Botenbrief: Botenstation mit Wegweiser und Pferd, darüber schwebt ein versiegelter Brief
+      post: { tile: '#5b763e', trees: [[1.95, -1.55], [-1.95, 1.2, 'round'], [1.9, 1.8]], build(W) {
+        patch(W, 0.5, 4.58, ROAD, 0.25, 0);
+        patch(W, 4.58, 0.48, ROAD, 0, 0.85, 0, 0.005);
+        hut(W, -1.15, -1.0, 0, 1.4, 0.9, 0.62, PLASTER, RED, { chimney: true, dx: 0.3 });
+        smoke(W, -1.15 + 0.39, 1.14, -1.18);
+        W.push(Bx(0.04, 0.04, 0.3, '#3a3a3a', -1.4, 0.56, -0.4), Bx(0.28, 0.2, 0.03, WINE, -1.4, 0.34, -0.28), Bx(0.12, 0.06, 0.01, GOLD, -1.4, 0.44, -0.26));
+        const sp = grp(0.85, 0, 1.45);
+        sp.kids.push(Bx(0.06, 0.95, 0.06, WOOD, 0, 0, 0));
+        [[0.78, 0.4], [0.62, -0.9], [0.46, 2.2]].forEach(([y, ry]) => { const a = grp(0, y, 0, ry); a.kids.push(Bx(0.44, 0.1, 0.03, '#d8c7a0', 0.24, 0, 0)); sp.kids.push(a); });
+        W.push(sp);
+        W.push(Bx(0.06, 0.4, 0.06, WOOD, 1.08, 0, -0.5), Bx(0.06, 0.4, 0.06, WOOD, 1.62, 0, -0.5), Bx(0.6, 0.05, 0.05, WOOD, 1.35, 0.32, -0.5));
+        horse(W, '#7b5232', 1.35, -0.85, 0);
+        W.push(Bx(0.2, 0.06, 0.24, WINE, 1.33, 0.41, -0.85));
+        person(W, '#3f5f8a', 0.75, -0.3, { hat: '#2b3a52' });
+        sack(W, -0.55, -0.35, '#b8a27a'); sack(W, -0.36, -0.3, '#b8a27a');
+        const L = grp(0.4, 1.45, -1.2); L.s = L.s0 = 0.8;
+        L.kids.push(Bx(0.95, 0.05, 0.64, '#efe6cf', 0, 0, 0));
+        L.kids.push(Bx(0.6, 0.012, 0.025, '#cdbf9f', -0.237, 0.05, -0.14, { ry: -0.65 }), Bx(0.6, 0.012, 0.025, '#cdbf9f', 0.237, 0.05, -0.14, { ry: 0.65 }));
+        L.kids.push(Cy(0.11, 0.11, 0.035, 10, WINE, 0, 0.05, 0.04, { em: 0.15 }));
+        W.push(L);
+        ticks.push(t => { L.ry = t / 1700; L.y = 1.45 + Math.sin(t / 650) * 0.09; L.rz = Math.sin(t / 900) * 0.1; });
+      } },
+      // Flussfähre: Floß am Seil über den Fluss, Fährhaus am anderen Ufer
+      ferry: { tile: '#55743d', trees: [[-1.5, 1.35], [1.95, 1.5, 'round'], [1.95, -1.6]], sign: [0.95, 1.8], build(W) {
+        water(W, 4.58, 1.5, 0, 0);
+        patch(W, 0.5, 1.4, ROAD, 0.2, -1.6); patch(W, 0.5, 1.4, ROAD, 0.2, 1.6);
+        W.push(Bx(0.55, 0.07, 0.45, WOOD, 0.2, 0, -0.95), Bx(0.55, 0.07, 0.45, WOOD, 0.2, 0, 0.95));
+        W.push(Cy(0.035, 0.035, 0.75, 5, WOOD, 0.72, 0, -1.05), Cy(0.035, 0.035, 0.75, 5, WOOD, 0.72, 0, 1.05), Bx(0.015, 0.015, 2.1, '#d8c7a0', 0.72, 0.66, 0));
+        [[-1.4, 0.8], [-1.2, 0.78], [-0.9, -0.8], [1.3, 0.79], [1.6, -0.79], [1.8, -0.8], [-1.75, -0.79]].forEach(([x, z], i) => W.push(Cy(0.04, 0, 0.3 + (i % 3) * 0.06, 4, '#7a9a44', x, 0, z)));
+        hut(W, -1.15, -1.45, 0, 1.2, 0.8, 0.55, PLASTER, SLATE, { chimney: true });
+        smoke(W, -1.15 + 0.34, 1.07, -1.61);
+        const R = grp(0.2, 0, 0);
+        R.kids.push(Bx(0.8, 0.07, 0.62, '#8a6a48', 0, 0.012, 0));
+        [-0.38, 0.38].forEach(x => R.kids.push(Bx(0.04, 0.16, 0.62, '#6b4a2e', x, 0.08, 0)));
+        barrel(R.kids, -0.2, -0.12, 0.08); barrel(R.kids, -0.05, 0.14, 0.08);
+        person(R.kids, '#5a6e8a', 0.2, 0, { hat: '#3a4658', staff: true, y: 0.08 });
+        W.push(R);
+        ticks.push(t => { R.z = Math.sin(t / 2600) * 0.42; R.y = Math.sin(t / 420) * 0.012; });
+      } },
+      // Salzweg: Fuhrwerk mit Salzsäcken zieht vorbei, hinten der Salzstadel
+      salt: { tile: '#69703f', trees: [[-1.75, -1.55, 'pine'], [1.95, 1.5], [-1.45, 1.55]], build(W) {
+        patch(W, 4.58, 0.72, '#b5a27a', 0, 0.35);
+        hut(W, 0.55, -1.3, 0, 1.9, 1.0, 0.72, '#d9d2c0', '#6e5a44', { rh: 0.6, door: 0.5, doorH: 0.55 });
+        [[-0.55, -1.0], [-0.75, -1.25], [-0.95, -0.95], [-0.7, -0.75]].forEach(([x, z]) => sack(W, x, z, '#efeee8'));
+        barrel(W, -1.3, -0.7); barrel(W, -1.05, -0.55);
+        W.push(Bx(0.18, 0.36, 0.12, STONE, -1.2, 0, 1.0), Rf(0.12, 0.08, 0.2, STONE, -1.2, 0.36, 1.0, { ry: Math.PI / 2 }));
+        const C = grp(0, 0, 0.35), cart = grp(-0.35, 0, 0);
+        cart.kids.push(Bx(0.62, 0.2, 0.4, WOOD, 0, 0.16, 0));
+        [-0.2, 0.2].forEach(x => { wheel(cart.kids, 0.13, x, 0.13, 0.2); wheel(cart.kids, 0.13, x, 0.13, -0.24); });
+        [[-0.15, -0.08], [0.05, 0.08], [-0.05, -0.05], [0.15, -0.1]].forEach(([x, z]) => sack(cart.kids, x, z, '#efeee8', 0.36));
+        person(cart.kids, '#7a6a55', 0.24, 0.05, { hat: '#5a4a3a', y: 0.2 });
+        [-0.1, 0.1].forEach(z => cart.kids.push(Bx(0.4, 0.03, 0.03, WOOD, 0.5, 0.22, z)));
+        C.kids.push(cart);
+        horse(C.kids, '#8a6440', 0.48, 0, 0);
+        W.push(C);
+        ticks.push(t => { const q = (t / 11000 + 0.5) % 1, x = -2.7 + q * 5.4; C.x = x; C.s = Math.max(0.01, Math.min(1, (2.2 - Math.abs(x)) / 0.35)); });
+      } },
+      // Pilgerpfad: gewundener Weg zur Kapelle, Wegkreuz, zwei Pilger unterwegs
+      pilgrim: { tile: '#5e7a45', trees: [[-1.8, -1.2, 'pine'], [1.85, 0.45], [-1.55, 1.25], [1.95, -1.65, 'pine']], build(W) {
+        const pts = [[0.3, 2.25], [-0.1, 1.3], [-0.25, 0.4], [0.05, -0.35], [0.5, -0.7]];
+        const segs = [];
+        for (let i = 0; i < pts.length - 1; i++) {
+          const [x0, z0] = pts[i], [x1, z1] = pts[i + 1], len = Math.hypot(x1 - x0, z1 - z0);
+          segs.push(len);
+          patch(W, 0.42, len + 0.2, '#a08a66', (x0 + x1) / 2, (z0 + z1) / 2, Math.atan2(x1 - x0, z1 - z0), 0.004 + i * 0.0004);
+        }
+        const ch = grp(0.5, 0, -1.35);
+        ch.kids.push(Bx(0.8, 0.75, 1.2, '#e4e0d6', 0, 0, 0), Rf(0.95, 0.55, 1.3, SLATE, 0, 0.75, 0));
+        ch.kids.push(Bx(0.34, 1.35, 0.34, '#d9d4c7', 0, 0, 0.5), Cy(0.3, 0, 0.5, 4, SLATE, 0, 1.35, 0.5, { ry: Math.PI / 4 }));
+        ch.kids.push(Bx(0.035, 0.32, 0.035, GOLD, 0, 1.82, 0.5), Bx(0.16, 0.035, 0.035, GOLD, 0, 1.98, 0.5));
+        ch.kids.push(Bx(0.2, 0.32, 0.03, DOOR, 0, 0, 0.68), Bx(0.12, 0.16, 0.03, GLASS, 0, 0.9, 0.68, { em: 0.5 }));
+        [-0.3, 0.3].forEach(z => [-0.41, 0.41].forEach(x => ch.kids.push(Bx(0.03, 0.22, 0.12, GLASS, x, 0.35, z, { em: 0.4 }))));
+        W.push(ch);
+        W.push(Bx(0.07, 0.8, 0.07, WOOD, -1.0, 0, 0.45), Bx(0.38, 0.07, 0.07, WOOD, -1.0, 0.55, 0.45), Rf(0.14, 0.1, 0.46, WOOD, -1.0, 0.8, 0.45, { ry: Math.PI / 2 }));
+        W.push(Bx(0.6, 0.05, 0.18, WOOD, 1.15, 0.2, -0.45), Bx(0.05, 0.2, 0.15, WOOD, 0.9, 0, -0.45), Bx(0.05, 0.2, 0.15, WOOD, 1.4, 0, -0.45));
+        W.push(Ba(0.18, '#8a867d', -0.85, 0.06, 1.45), Ba(0.12, '#7d796f', 0.95, 0.04, 0.95));
+        const total = segs.reduce((a, b) => a + b, 0);
+        const at = q => {
+          let d = q * total;
+          for (let i = 0; i < segs.length; i++) {
+            if (d <= segs[i] || i === segs.length - 1) {
+              const f = Math.min(1, d / segs[i]), [x0, z0] = pts[i], [x1, z1] = pts[i + 1];
+              return [x0 + (x1 - x0) * f, z0 + (z1 - z0) * f, Math.atan2(x1 - x0, z1 - z0)];
+            }
+            d -= segs[i];
+          }
+          return [pts[0][0], pts[0][1], 0];
+        };
+        const walkers = [person(W, '#7a6a55', 0, 0, { hat: '#5a4a3a', staff: true }), person(W, '#5a6e8a', 0, 0, { hat: '#3a4658', staff: true })];
+        ticks.push(t => walkers.forEach((p, i) => {
+          const q = (t / 16000 + 0.3 + i * 0.4) % 1, [x, z, a] = at(q);
+          p.x = x; p.z = z; p.ry = a;
+          p.s = Math.max(0.01, Math.min(1, q / 0.06, (1 - q) / 0.06));
+          p.y = Math.abs(Math.sin(t / 170 + i)) * 0.02;
+        }));
+      } },
+      // Seehafen: Kai mit Kran, Kontor, eine Kogge schaukelt im Wasser, eine Möwe kreist
+      harbor: { tile: '#5a7642', trees: [[-1.95, 0.55, 'round'], [-1.3, 1.6]], sign: [-0.6, 1.75], build(W) {
+        water(W, 2.2, 4.58, 1.2, 0, '#356f86');
+        patch(W, 0.32, 4.58, '#c2ad7e', -0.05, 0);
+        W.push(Bx(1.45, 0.09, 0.45, WOOD, 0.75, 0, 0.75));
+        [0.25, 0.75, 1.25].forEach(x => W.push(Cy(0.04, 0.04, 0.14, 5, '#5a3d26', x, 0, 0.98)));
+        hut(W, -1.3, -0.95, 0, 1.2, 1.3, 0.8, '#c9b99a', '#8a3a2e', { chimney: true });
+        smoke(W, -1.3 + 0.34, 1.32, -1.21);
+        crate(W, -0.55, -0.05); crate(W, -0.33, 0.12); crate(W, -0.45, 0.04, 0.22);
+        barrel(W, -0.8, 0.25); barrel(W, -0.95, 0.5);
+        W.push(Bx(0.1, 1.05, 0.1, WOOD, -0.35, 0, 0.62), Bx(0.07, 1.0, 0.07, WOOD, -0.35, 0.95, 0.62, { rz: -1.2 }));
+        const rope = Bx(0.012, 1, 0.012, '#d8c7a0', 0.58, 0.7, 0.62), load = Bx(0.2, 0.2, 0.2, '#8a6a48', 0.58, 0.5, 0.62);
+        W.push(rope, load);
+        const S = grp(1.3, 0, -0.35);
+        S.kids.push(Rf(0.56, 0.28, 1.45, '#6b4a2e', 0, 0.3, 0, { ry: Math.PI / 2, rz: Math.PI }));
+        S.kids.push(Bx(1.45, 0.14, 0.56, '#7a5a3a', 0, 0.28, 0));
+        S.kids.push(Bx(0.36, 0.22, 0.56, '#6b4a2e', -0.55, 0.42, 0), Bx(0.26, 0.16, 0.5, '#6b4a2e', 0.6, 0.42, 0));
+        S.kids.push(Cy(0.035, 0.025, 1.45, 5, WOOD, 0, 0.42, 0), Bx(0.05, 0.05, 0.8, WOOD, 0, 1.6, 0));
+        S.kids.push(Bx(0.03, 0.78, 0.72, '#efe6cf', 0.05, 0.82, 0), Bx(0.035, 0.18, 0.72, WINE, 0.05, 1.12, 0));
+        S.kids.push(wave(flagNode(0.3, 0.16, WINE, 0, 1.8, 0)));
+        W.push(S);
+        const gull = grp();
+        gull.kids.push(Bx(0.17, 0.02, 0.05, '#f2f2f2', -0.07, 0, 0, { rz: 0.35 }), Bx(0.17, 0.02, 0.05, '#f2f2f2', 0.07, 0, 0, { rz: -0.35 }));
+        W.push(gull);
+        ticks.push(t => {
+          S.y = Math.sin(t / 700) * 0.02; S.rz = Math.sin(t / 950) * 0.035;
+          load.y = 0.45 + 0.25 * (0.5 + 0.5 * Math.sin(t / 1400)); rope.y = load.y + 0.2; rope.s = Math.max(0.05, 1.31 - rope.y);
+          const a = t / 2600;
+          gull.x = 1.0 + Math.cos(a) * 0.9; gull.z = Math.sin(a) * 0.9; gull.y = 2.0 + Math.sin(t / 500) * 0.08; gull.ry = -a;
+        });
+      } },
+      // Wassermühle: Mühlrad dreht sich im Bach, Wasser kommt über eine Rinne
+      mill: { tile: '#5a7a3f', trees: [[-1.9, -1.3], [-1.95, 0.45, 'round'], [-1.35, 1.55]], sign: [0.55, 1.85], build(W) {
+        water(W, 1.0, 4.58, 1.45, 0);
+        patch(W, 0.5, 1.4, ROAD, -0.2, 1.6);
+        const H = grp(0.1, 0, -0.35);
+        H.kids.push(Bx(1.5, 0.65, 1.1, '#9d988d', 0, 0, 0), Bx(1.56, 0.48, 1.16, PLASTER, 0, 0.65, 0), Bx(1.6, 0.05, 1.2, TIMBER, 0, 0.65, 0));
+        [-0.75, -0.25, 0.25, 0.75].forEach(x => [0.585, -0.585].forEach(z => H.kids.push(Bx(0.05, 0.48, 0.03, TIMBER, x, 0.65, z))));
+        H.kids.push(Rf(1.8, 0.75, 1.3, RED, 0, 1.13, 0));
+        H.kids.push(Bx(0.26, 0.42, 0.03, DOOR, -0.3, 0, 0.56), Bx(0.18, 0.15, 0.03, GLASS, 0.3, 0.3, 0.56, { em: 0.45 }), Bx(0.18, 0.15, 0.03, GLASS, 0, 0.84, 0.59, { em: 0.45 }));
+        W.push(H);
+        W.push(Bx(0.3, 0.06, 1.55, '#6b4a2e', 1.03, 1.08, -1.32), Bx(0.22, 0.02, 1.55, WATER, 1.03, 1.14, -1.32, { em: 0.15, sh: false }));
+        W.push(Bx(0.06, 1.08, 0.06, WOOD, 1.03, 0, -1.9), Bx(0.06, 1.08, 0.06, WOOD, 1.03, 0, -1.25));
+        const Wh = grp(1.03, 0.56, -0.35, Math.PI / 2), spin = grp();
+        Wh.kids.push(spin);
+        for (let k = 0; k < 8; k++) {
+          const a = grp(), r = grp();
+          a.rz = k * Math.PI / 4; r.rz = k * Math.PI / 4 + Math.PI / 8;
+          a.kids.push(Bx(0.05, 0.5, 0.05, WOOD, 0, 0, 0), Bx(0.05, 0.2, 0.28, '#6b4a2e', 0, 0.32, 0));
+          [-0.13, 0.13].forEach(z => r.kids.push(Bx(0.4, 0.045, 0.03, '#5a3d26', 0, 0.48, z)));
+          spin.kids.push(a, r);
+        }
+        spin.kids.push(Cy(0.09, 0.09, 0.34, 8, '#5a3d26', 0, 0, -0.17, { ry: Math.PI / 2, rz: Math.PI / 2 }));
+        W.push(Wh);
+        W.push(Cy(0.24, 0.24, 0.08, 10, '#a8a39a', -0.9, 0.24, 0.45, { rz: Math.PI / 2 }), Cy(0.24, 0.24, 0.08, 10, '#9d988d', -0.72, 0.24, 0.58, { rz: Math.PI / 2 }));
+        sack(W, 0.4, 0.45, '#efe6cf'); sack(W, 0.58, 0.5, '#efe6cf'); sack(W, 0.5, 0.68, '#efe6cf');
+        W.push(Bx(1.15, 0.07, 0.5, WOOD, 1.45, 0.02, 1.45));
+        [1.22, 1.68].forEach(z => W.push(Bx(1.15, 0.05, 0.04, '#5a3d26', 1.45, 0.26, z), Bx(0.05, 0.26, 0.05, '#5a3d26', 0.93, 0, z), Bx(0.05, 0.26, 0.05, '#5a3d26', 1.97, 0, z)));
+        ticks.push(t => { spin.rz = -t / 1100; });
+      } },
+      // Klosterbrauerei: Klosterkirche mit Glockenturm, Brauhaus mit rauchendem Schornstein, Fässer und Hopfen
+      brewery: { tile: '#587a40', trees: [[-1.9, 1.35, 'round'], [1.95, -0.05, 'round']], build(W) {
+        patch(W, 2.6, 1.7, COBBLE, 0.15, 0.55);
+        const K = grp(-1.25, 0, -1.0);
+        K.kids.push(Bx(1.0, 0.85, 1.6, '#e4e0d6', 0, 0, 0), Rf(1.15, 0.6, 1.7, SLATE, 0, 0.85, 0));
+        K.kids.push(Bx(0.46, 1.55, 0.46, '#d9d4c7', 0, 0, 0.85), Cy(0.38, 0, 0.6, 4, SLATE, 0, 1.55, 0.85, { ry: Math.PI / 4 }));
+        K.kids.push(Bx(0.035, 0.32, 0.035, GOLD, 0, 2.1, 0.85), Bx(0.16, 0.035, 0.035, GOLD, 0, 2.27, 0.85));
+        K.kids.push(Bx(0.14, 0.2, 0.03, DARK, 0, 1.2, 1.09), Bx(0.22, 0.34, 0.03, DOOR, 0, 0, 1.09));
+        [-0.4, 0, 0.4].forEach(z => K.kids.push(Bx(0.03, 0.3, 0.14, GLASS, 0.51, 0.35, z, { em: 0.4 })));
+        W.push(K);
+        hut(W, 0.85, -1.15, 0, 1.5, 1.0, 0.8, '#c9b99a', RED, { rh: 0.55 });
+        W.push(Bx(0.22, 0.95, 0.22, '#8a5a3a', 1.35, 0.6, -1.35));
+        smoke(W, 1.35, 1.62, -1.35);
+        barrel(W, 0.3, 0.35); barrel(W, 0.55, 0.4); barrel(W, 0.42, 0.6); barrel(W, 0.42, 0.47, 0.27);
+        [[1.65, 0.8], [1.95, 1.2], [1.65, 1.6]].forEach(([x, z]) => W.push(Cy(0.02, 0.02, 0.95, 4, WOOD, x, 0, z), Cy(0.13, 0.04, 0.72, 6, '#6c9a3a', x, 0.12, z)));
+        person(W, '#5a4636', -0.25, 0.75, { hat: '#4a3828' });
+      } },
+      // Kerker: finsterer Rundturm mit vergittertem Fenster, Mauer, Pranger und flackernde Fackel
+      jail: { tile: '#575d47', trees: [[1.95, 1.45, 'pine'], [-1.95, 1.4, 'pine'], [1.95, -0.3, 'pine']], build(W) {
+        const S = '#77736a', S2 = '#6a665e';
+        patch(W, 2.6, 2.3, '#77736a', 0, 0.25);
+        W.push(Cy(0.75, 0.8, 1.9, 10, S2, -0.4, 0, -0.75));
+        for (let k = 0; k < 10; k++) { const a = k / 10 * TAU; W.push(Bx(0.18, 0.18, 0.18, S2, -0.4 + Math.cos(a) * 0.66, 1.9, -0.75 + Math.sin(a) * 0.66, { ry: -a })); }
+        W.push(Bx(0.26, 0.34, 0.04, DARK, -0.4, 1.0, 0.02));
+        [-0.08, 0, 0.08].forEach(x => W.push(Bx(0.022, 0.34, 0.03, '#5a5a5a', -0.4 + x, 1.0, 0.045)));
+        W.push(Bx(0.38, 0.6, 0.05, '#3a2a1e', -0.4, 0, 0.035), Bx(0.4, 0.035, 0.06, '#2a2a2a', -0.4, 0.15, 0.04), Bx(0.4, 0.035, 0.06, '#2a2a2a', -0.4, 0.42, 0.04));
+        W.push(Bx(1.9, 0.8, 0.26, S, 1.15, 0, -1.25));
+        for (let x = 0.35; x < 2.1; x += 0.3) W.push(Bx(0.14, 0.14, 0.26, S, x, 0.8, -1.25));
+        const pr = grp(1.0, 0, 0.6);
+        pr.kids.push(Bx(0.08, 0.62, 0.08, WOOD, -0.32, 0, 0), Bx(0.08, 0.62, 0.08, WOOD, 0.32, 0, 0), Bx(0.75, 0.16, 0.07, '#6b4a2e', 0, 0.38, 0));
+        [-0.18, 0, 0.18].forEach(x => pr.kids.push(Cy(0.045, 0.045, 0.01, 8, DARK, x, 0.46, 0.035, { ry: Math.PI / 2, rz: Math.PI / 2 })));
+        W.push(pr);
+        W.push(Bx(0.06, 0.9, 0.06, WOOD, 0.3, 0, 0.3), Cy(0.05, 0.09, 0.08, 6, '#3a3a3a', 0.3, 0.9, 0.3));
+        const fl = Ba(0.08, '#ffb347', 0.3, 1.04, 0.3, { em: 0.9, sh: false }), fl2 = Ba(0.05, '#ffe08a', 0.3, 1.1, 0.3, { em: 1, sh: false });
+        W.push(fl, fl2);
+        W.push(Ba(0.1, '#2a2a2a', -1.15, 0.1, 0.75));
+        [0, 1, 2, 3].forEach(i => W.push(Bx(0.05, 0.03, 0.08, '#4a4a4a', -1.08 + i * 0.07, 0, 0.62 - i * 0.08, { ry: 0.7 })));
+        ticks.push(t => { fl.s = 0.08 * (1 + 0.15 * Math.sin(t / 90) + 0.08 * Math.sin(t / 37)); fl2.s = 0.05 * (1 + 0.2 * Math.sin(t / 70 + 1)); fl2.y = 1.1 + Math.sin(t / 110) * 0.015; });
+      } },
+      // Stadtwache: Wachstube und Wachturm, Schlagbaum hebt und senkt sich, zwei Wachen mit Speer
+      guard: { tile: '#5d7443', trees: [[-1.95, 1.65, 'round'], [-1.95, -0.2], [1.95, 1.75]], build(W) {
+        patch(W, 4.58, 0.8, COBBLE, 0, 0.75);
+        const G = grp(-0.55, 0, -1.1);
+        G.kids.push(Bx(1.7, 0.85, 1.0, '#9d988d', 0, 0, 0), Rf(1.15, 0.6, 1.85, '#7a2433', 0, 0.85, 0, { ry: Math.PI / 2 }));
+        G.kids.push(Bx(0.26, 0.42, 0.03, DOOR, 0.4, 0, 0.51), Bx(0.16, 0.14, 0.03, GLASS, -0.5, 0.42, 0.51, { em: 0.45 }));
+        G.kids.push(Bx(0.32, 0.38, 0.03, WINE, -0.05, 0.38, 0.515), Bx(0.12, 0.12, 0.01, GOLD, -0.05, 0.5, 0.535));
+        W.push(G);
+        W.push(Bx(0.62, 1.55, 0.62, '#8f8a80', 1.0, 0, -1.25), Cy(0.52, 0, 0.6, 4, '#7a2433', 1.0, 1.55, -1.25, { ry: Math.PI / 4 }));
+        W.push(Bx(0.12, 0.2, 0.03, DARK, 1.0, 1.15, -0.935));
+        W.push(Cy(0.02, 0.02, 0.5, 5, '#3a3a3a', 1.0, 2.1, -1.25), wave(flagNode(0.44, 0.26, WINE, 1.0, 2.48, -1.25)));
+        W.push(Bx(0.16, 0.5, 0.16, WOOD, 0.85, 0, 1.3));
+        const piv = grp(0.85, 0.46, 1.3, Math.PI / 2), arm = grp();
+        piv.kids.push(arm);
+        for (let i = 0; i < 5; i++) arm.kids.push(Bx(0.2, 0.07, 0.07, i % 2 ? '#efe6cf' : WINE, 0.1 + i * 0.2, 0, 0));
+        arm.kids.push(Bx(0.18, 0.1, 0.1, '#3a3a3a', -0.12, -0.015, 0));
+        W.push(piv);
+        person(W, '#7a2433', 1.3, 1.6, { spear: true, shield: WINE, hat: '#6a6e76' });
+        person(W, '#7a2433', 0.4, 1.55, { spear: true, shield: WINE, hat: '#6a6e76' });
+        W.push(Bx(0.5, 0.06, 0.08, WOOD, -1.0, 0.45, -0.38));
+        [-1.18, -1.0, -0.82].forEach(x => W.push(Cy(0.013, 0.013, 0.75, 4, WOOD, x, 0, -0.33, { rz: 0.12 }), Cy(0.03, 0, 0.1, 4, '#c9ced6', x - 0.09, 0.74, -0.33)));
+        ticks.push(t => { arm.rz = 0.65 - 0.65 * Math.cos(t / 1700); });
+      } },
+      // Jahrmarkt: Zelte, ein Karussell mit Pferdchen dreht sich, ein Gaukler jongliert, Wimpelkette
+      fair: { tile: '#5f7d45', trees: [[1.95, 1.6, 'round'], [-2.0, -0.05, 'round'], [-1.95, 1.75]], build(W) {
+        patch(W, 3.4, 3.2, '#9a8662', 0.1, 0.1);
+        const tent = (x, z, c1, c2) => {
+          W.push(Cy(0.5, 0.5, 0.45, 8, c1, x, 0, z), Cy(0.6, 0, 0.55, 8, c2, x, 0.45, z), Cy(0.015, 0.015, 0.3, 4, '#3a3a3a', x, 0.98, z));
+          W.push(Bx(0.22, 0.3, 0.03, DARK, x, 0, z + 0.47), wave(flagNode(0.22, 0.13, c2, x, 1.22, z)));
+        };
+        tent(-1.35, -1.25, '#efe6cf', WINE);
+        tent(1.4, -1.35, '#e6c45a', '#3f6fa0');
+        W.push(Cy(0.78, 0.78, 0.1, 12, '#8a6a48', 0.25, 0, -0.05));
+        const R = grp(0.25, 0, -0.05), seats = [];
+        R.kids.push(Cy(0.06, 0.06, 1.15, 6, '#c9a24a', 0, 0.1, 0), Cy(0.88, 0.5, 0.2, 12, '#efe6cf', 0, 1.15, 0), Cy(0.5, 0, 0.42, 12, WINE, 0, 1.35, 0));
+        R.kids.push(Cy(0.89, 0.89, 0.06, 12, '#c9a24a', 0, 1.1, 0), Cy(0.015, 0.015, 0.25, 4, '#3a3a3a', 0, 1.74, 0), wave(flagNode(0.3, 0.18, '#e6c45a', 0, 1.92, 0)));
+        [WINE, '#3f6fa0', '#e6c45a', '#5bb381', '#efe6cf', '#9a7be0'].forEach((col, k) => {
+          const a = k / 6 * TAU, x = Math.cos(a) * 0.6, z = Math.sin(a) * 0.6;
+          R.kids.push(Cy(0.012, 0.012, 1.0, 4, '#c9a24a', x, 0.12, z));
+          const sg = grp(x, 0.22, z, -a - Math.PI / 2), hz = horse(null, col, 0, 0, 0);
+          hz.s = hz.s0 = 0.6;
+          sg.kids.push(hz); R.kids.push(sg); seats.push(sg);
+        });
+        W.push(R);
+        W.push(Bx(0.7, 0.32, 0.36, WOOD, -1.45, 0, 0.95), Bx(0.05, 0.62, 0.05, WOOD, -1.77, 0, 0.8), Bx(0.05, 0.62, 0.05, WOOD, -1.13, 0, 0.8), Rf(0.5, 0.18, 0.82, '#3f6fa0', -1.45, 0.62, 0.9, { ry: Math.PI / 2 }));
+        barrel(W, -1.0, 1.3);
+        person(W, '#9a7be0', 1.05, 1.0, { hat: '#e6c45a' });
+        const balls = [WINE, '#e6c45a', '#3f6fa0'].map(col => { const b = Ba(0.045, col, 1.05, 0.7, 1.08, { sh: false }); W.push(b); return b; });
+        W.push(Cy(0.025, 0.025, 1.1, 5, WOOD, -0.9, 0, 1.8), Cy(0.025, 0.025, 1.1, 5, WOOD, 0.9, 0, 1.8), Bx(1.8, 0.012, 0.012, '#d8c7a0', 0, 1.0, 1.8));
+        [-0.65, -0.35, -0.05, 0.25, 0.55].forEach((x, i) => W.push(Cy(0.07, 0, 0.14, 3, [WINE, '#e6c45a', '#3f6fa0'][i % 3], x, 1.0, 1.8, { rz: Math.PI })));
+        ticks.push(t => {
+          R.ry = t / 1500;
+          seats.forEach((sg, k) => { sg.y = 0.22 + Math.sin(t / 380 + k * 1.3) * 0.08; });
+          balls.forEach((b, i) => { const q = t / 330 + i * (TAU / 3); b.x = 1.05 + Math.cos(q) * 0.16; b.y = 0.72 + Math.abs(Math.sin(q)) * 0.3; });
+        });
+      } },
+      // Zehnt: große Zehntscheune, Kornfeld, Tisch des Zehnteinnehmers mit Truhe und Waage
+      tithe: { tile: '#6d7a3f', trees: [[-1.95, 1.55, 'round'], [1.95, -0.25, 'round']], build(W) {
+        const B = grp(-0.35, 0, -1.05);
+        B.kids.push(Bx(2.4, 0.85, 1.2, '#c9b99a', 0, 0, 0), Rf(1.35, 0.9, 2.55, '#8a3a2e', 0, 0.85, 0, { ry: Math.PI / 2 }));
+        B.kids.push(Bx(0.62, 0.68, 0.03, DOOR, 0, 0, 0.61), Bx(0.04, 0.68, 0.035, TIMBER, 0, 0, 0.62), Bx(2.42, 0.06, 1.22, TIMBER, 0, 0.82, 0));
+        [-1.18, -0.6, 0.6, 1.18].forEach(x => B.kids.push(Bx(0.06, 0.85, 0.03, TIMBER, x, 0, 0.61)));
+        W.push(B);
+        for (let i = 0; i < 4; i++) W.push(Bx(1.25, 0.14, 0.16, '#d1ad48', 1.35, 0, 0.45 + i * 0.36));
+        [[0.55, 0.6], [0.6, 1.1]].forEach(([x, z]) => W.push(Cy(0.13, 0.07, 0.34, 6, '#e0bd56', x, 0, z)));
+        const T = grp(-0.55, 0, 0.45);
+        T.kids.push(Bx(0.9, 0.05, 0.45, WOOD, 0, 0.36, 0));
+        [[-0.4, -0.18], [0.4, -0.18], [-0.4, 0.18], [0.4, 0.18]].forEach(([x, z]) => T.kids.push(Bx(0.05, 0.36, 0.05, '#5a3d26', x, 0, z)));
+        T.kids.push(Bx(0.3, 0.17, 0.2, '#6b4a2e', 0.22, 0.41, 0), Bx(0.31, 0.04, 0.21, GOLD, 0.22, 0.5, 0));
+        [[0.14, -0.03, 2], [0.24, 0.04, 3], [0.31, -0.05, 1]].forEach(([x, z, k]) => T.kids.push(Cy(0.05, 0.05, k * 0.03, 8, GOLD, x, 0.58, z, { em: 0.25 })));
+        T.kids.push(Bx(0.04, 0.38, 0.04, '#3a3a3a', -0.22, 0.41, 0));
+        const beam = grp(-0.22, 0.79, 0);
+        beam.kids.push(Bx(0.5, 0.025, 0.025, '#3a3a3a', 0, 0, 0));
+        T.kids.push(beam);
+        const pans = [-0.24, 0.24].map(dx => { const pn = grp(-0.22 + dx, 0.6, 0); pn.kids.push(Cy(0.08, 0.1, 0.025, 8, GOLD, 0, 0, 0), Bx(0.008, 0.19, 0.008, '#3a3a3a', 0, 0.02, 0)); T.kids.push(pn); return pn; });
+        W.push(T);
+        person(W, '#3f5f8a', -0.55, 0.05, { hat: '#2b3a52' });
+        const F = person(W, '#7a6a55', 0.2, 1.2, { hat: '#5a4a3a', ry: Math.PI * 1.15 });
+        sack(F.kids, 0.12, 0, '#d8c7a0', 0.22);
+        [[-1.6, -0.2], [-1.38, -0.15], [-1.5, 0.05]].forEach(([x, z]) => sack(W, x, z));
+        sack(W, -1.5, -0.1, '#d8c7a0', 0.27);
+        const coin = grp(-0.33, 0.66, 0.45);
+        coin.kids.push(Cy(0.06, 0.06, 0.015, 10, GOLD, 0, 0, 0, { em: 0.3, rz: Math.PI / 2 }));
+        W.push(coin);
+        ticks.push(t => {
+          const a = Math.sin(t / 1100) * 0.16;
+          beam.rz = a; pans[0].y = 0.6 - Math.sin(a) * 0.24; pans[1].y = 0.6 + Math.sin(a) * 0.24;
+          const q = (t / 1300) % 1;
+          coin.y = 0.66 + Math.sin(q * Math.PI) * 0.35; coin.ry = t / 250;
+        });
+      } },
+    };
+    function buildField(M, color) {
+      resetWorld();
+      tile = Bx(4.6, 0.4, 4.6, M.tile, 0, -0.4, 0, { sh: false });
+      world.kids.push(tile);
+      if (color) world.kids.push(Bx(4.62, 0.42, 0.34, color, 0, -0.41, -2.15, { sh: false }));
+      (M.trees || []).forEach(([x, z, k], i) => tree(world.kids, x, z, k, i));
+      M.build(world.kids);
+      ticks.forEach(fn => fn(0));
+      markers(M.sign || [0.85, 1.75]);
+    }
+
     /* --- Zustand und Animation --- */
     let cur = null, houses = [], fort = null, style = STYLES.C;
     const tweens = [], puffs = [];
@@ -456,9 +844,9 @@ void main() {
       tweens.length = 0;
     }
     function decorate() {
-      sign.vis = cur.owner === null;
-      decoGrp.vis = cur.level < 4 || Boolean(style.keepDeco);
-      pole.vis = pennant.vis = cur.owner !== null && cur.level < 4;
+      sign.vis = cur.prop && cur.owner === null;
+      if (decoGrp) decoGrp.vis = cur.level < 4 || Boolean(style && style.keepDeco);
+      pole.vis = pennant.vis = cur.prop && cur.owner !== null && cur.level < 4;
       if (cur.owner) pennant.col = rgb(cur.owner);
       if (fort) fort.flag.col = rgb(cur.owner || '#c2375b');
     }
@@ -560,6 +948,7 @@ void main() {
         p.x = hs.cx + Math.sin(q * 5 + k) * 0.06; p.y = hs.chimY + q * 0.75; p.z = -0.2 - q * 0.12;
         p.s = 0.07 * (0.7 + q * 1.4); p.a = 0.5 * (1 - q);
       }));
+      if (!reduced) ticks.forEach(fn => fn(t));
       flags.forEach(f => waveFlag(f, reduced ? 0 : t));
     }
 
@@ -629,20 +1018,25 @@ void main() {
     //      from: vorherige Stufe (nur wenn gerade gebaut/abgerissen wurde), spd: Tempo-Faktor }
     function show(o) {
       spd = o.spd || 1;
-      const key = `${o.id}|${o.group}`;
-      const fresh = !cur || cur.key !== key;
-      if (fresh) {
-        style = STYLES[o.group] || STYLES.C;
-        cur = { key, id: o.id, level: o.level, owner: o.owner };
-        buildGround(style, o.color);
+      const model = MODELS[o.model] ? o.model : 'town', town = model === 'town';
+      const key = `${o.id}|${model}|${o.group || ''}`;
+      if (!cur || cur.key !== key) {
+        cur = { key, id: o.id, level: 0, owner: o.owner, prop: town || o.prop !== false };
         puffs.length = 0;
         houses = []; fort = null; tweens.length = 0;
-        const start = o.from !== undefined ? o.from : o.level;
-        instant(start);
-        cur.level = start;
+        if (town) {
+          style = STYLES[o.group] || STYLES.C;
+          buildGround(style, o.color);
+          const start = o.from !== undefined ? o.from : o.level;
+          instant(start);
+          cur.level = start;
+        } else {
+          style = null;
+          buildField(MODELS[model], o.color);
+        }
       }
       cur.owner = o.owner;
-      if (o.from !== undefined && cur.level === o.from && o.from !== o.level) {
+      if (!town) { /* Felder ohne Gebäude */ } else if (o.from !== undefined && cur.level === o.from && o.from !== o.level) {
         cur.level = o.level;
         animate(o.from, o.level);
       } else if (cur.level !== o.level) {
@@ -653,7 +1047,7 @@ void main() {
       dirty = true;
       kick();
     }
-    return { canvas, show, styleName: g => (STYLES[g] || {}).name };
+    return { canvas, show, styleName: g => (STYLES[g] || {}).name, models: Object.keys(MODELS) };
   }
 
   return { supported, create, STYLES };

@@ -854,3 +854,20 @@ button.fcard { cursor: pointer; transition: border-color .15s, background-color 
 .fi-stage.mort .fi-lvl { color: #ffb3c1; }
 .fi-hint { right: 9px; bottom: 8px; color: var(--text-dim); font-size: .68rem; }
 @media (min-width: 900px) { .fi-stage { height: 220px; } }
+
+/* --- Auswürfeln, wer anfängt --- */
+.ord-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.ord-rows li {
+  display: flex; align-items: center; gap: 8px; padding: 5px 9px; border-radius: 8px;
+  background: var(--surface-2); font-size: .9rem;
+}
+.ord-rows li.now { outline: 1px solid var(--accent-hi); background: color-mix(in srgb, var(--accent-hi) 16%, var(--surface-2)); }
+.ord-rows .pawn { width: 15px; }
+.ord-rows .ord-v { margin-left: auto; font-variant-numeric: tabular-nums; }
+.ord-rows .ord-v.fresh { animation: ordIn calc(.35s * var(--spd, 1)) cubic-bezier(.3, 1.6, .5, 1) backwards; }
+@keyframes ordIn { from { opacity: 0; transform: scale(.4); } }
+.ord-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: clamp(.62rem, 1.5cqw, .84rem); counter-reset: ord; }
+.ord-list li { display: flex; align-items: center; gap: 6px; counter-increment: ord; }
+.ord-list li::before { content: counter(ord) '.'; min-width: 1.4em; color: var(--gold); font-weight: 700; }
+.ord-list .pawn { width: 12px; }
+.ord-list .ord-v { margin-left: auto; color: var(--text-dim); font-variant-numeric: tabular-nums; }

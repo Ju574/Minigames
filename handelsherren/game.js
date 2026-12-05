@@ -39,44 +39,44 @@ const GROUPS = {
 
 // t: Feldart, g: Gruppe, p: Preis
 const FIELDS = [
-  { t: 'start', name: 'Stadt|tor', icon: '🏰', text: `Wer hier vorbeizieht oder landet, bekommt ${PASS_BONUS} Taler Marktgeld.` },
+  { t: 'start', name: 'Stadt|tor', icon: '🏰', m3: 'gate', text: `Wer hier vorbeizieht oder landet, bekommt ${PASS_BONUS} Taler Marktgeld.` },
   { t: 'town', g: 'A', name: 'Krähen|winkel', p: 60 },
   { t: 'card', name: 'Boten|brief', icon: '📜' },
   { t: 'town', g: 'A', name: 'Moor|bach', p: 60 },
-  { t: 'route', name: 'Fluss|fähre', icon: '⛵', p: 200 },
+  { t: 'route', name: 'Fluss|fähre', icon: '⛵', m3: 'ferry', p: 200 },
   { t: 'town', g: 'B', name: 'Linden|au', p: 100 },
   { t: 'town', g: 'B', name: 'Hasen|feld', p: 100 },
   { t: 'town', g: 'B', name: 'Birken|hain', p: 120 },
-  { t: 'jail', name: 'Kerker', icon: '⛓️', text: 'Nur zu Besuch – außer die Stadtwache hat dich hergebracht.' },
+  { t: 'jail', name: 'Kerker', icon: '⛓️', m3: 'jail', text: 'Nur zu Besuch – außer die Stadtwache hat dich hergebracht.' },
   { t: 'town', g: 'C', name: 'Stein|furt', p: 140 },
-  { t: 'work', name: 'Wasser|mühle', icon: '⚙️', p: 150 },
+  { t: 'work', name: 'Wasser|mühle', icon: '⚙️', m3: 'mill', p: 150 },
   { t: 'town', g: 'C', name: 'Eichen|brück', p: 140 },
   { t: 'town', g: 'C', name: 'Raben|stein', p: 160 },
-  { t: 'route', name: 'Salzweg', icon: '🐎', p: 200 },
+  { t: 'route', name: 'Salzweg', icon: '🐎', m3: 'salt', p: 200 },
   { t: 'town', g: 'D', name: 'Falken|au', p: 180 },
   { t: 'town', g: 'D', name: 'Wolfs|grund', p: 200 },
-  { t: 'rest', name: 'Jahr|markt', icon: '🎪', text: 'Gaukler, Musik und Met – hier passiert nichts. Ruh dich aus.' },
+  { t: 'rest', name: 'Jahr|markt', icon: '🎪', m3: 'fair', text: 'Gaukler, Musik und Met – hier passiert nichts. Ruh dich aus.' },
   { t: 'town', g: 'E', name: 'Silber|berg', p: 220 },
   { t: 'card', name: 'Boten|brief', icon: '📜' },
   { t: 'town', g: 'E', name: 'Gold|bach', p: 220 },
   { t: 'town', g: 'E', name: 'Löwen|stein', p: 240 },
-  { t: 'route', name: 'Pilger|pfad', icon: '🥾', p: 200 },
+  { t: 'route', name: 'Pilger|pfad', icon: '🥾', m3: 'pilgrim', p: 200 },
   { t: 'town', g: 'F', name: 'Adler|horst', p: 260 },
   { t: 'town', g: 'F', name: 'Greifen|burg', p: 280 },
-  { t: 'gojail', name: 'Stadt|wache', icon: '🛡️', text: 'Die Wache greift dich auf – ab in den Kerker, ohne Marktgeld.' },
+  { t: 'gojail', name: 'Stadt|wache', icon: '🛡️', m3: 'guard', text: 'Die Wache greift dich auf – ab in den Kerker, ohne Marktgeld.' },
   { t: 'town', g: 'G', name: 'Hohen|wacht', p: 300 },
-  { t: 'work', name: 'Kloster|brauerei', icon: '🍺', p: 150 },
+  { t: 'work', name: 'Kloster|brauerei', icon: '🍺', m3: 'brewery', p: 150 },
   { t: 'town', g: 'G', name: 'Königs|furt', p: 320 },
   { t: 'card', name: 'Boten|brief', icon: '📜' },
-  { t: 'route', name: 'See|hafen', icon: '⚓', p: 200 },
-  { t: 'tax', name: 'Zehnt', icon: '💰', text: 'Zahle ein Zehntel deines Bargelds, mindestens 50 Taler.' },
+  { t: 'route', name: 'See|hafen', icon: '⚓', m3: 'harbor', p: 200 },
+  { t: 'tax', name: 'Zehnt', icon: '💰', m3: 'tithe', text: 'Zahle ein Zehntel deines Bargelds, mindestens 50 Taler.' },
   { t: 'town', g: 'G', name: 'Kaiser|pfalz', p: 350 },
 ];
 FIELDS.forEach(F => {
   F.hy = F.name.replace(/\|/g, '\u00ad');   // weiche Trennstellen für schmale Felder
   F.name = F.name.replace(/\|/g, '');
   if (F.t === 'town') F.r = Math.max(2, Math.round(F.p * 0.08));
-  if (F.t === 'card') F.text = 'Zieh einen Botenbrief – mal Glück, mal Pech.';
+  if (F.t === 'card') { F.text = 'Zieh einen Botenbrief – mal Glück, mal Pech.'; F.m3 = 'post'; }
 });
 const GROUP_FIELDS = {};
 FIELDS.forEach((F, i) => { if (F.g) (GROUP_FIELDS[F.g] = GROUP_FIELDS[F.g] || []).push(i); });
@@ -380,14 +380,50 @@ function doRoll(st, s) {
   moveBy(st, s, a + b);
 }
 
+// „A, B und C“
+const andList = xs => xs.length > 1 ? `${xs.slice(0, -1).join(', ')} und ${xs[xs.length - 1]}` : xs.join('');
+
+// Wer fängt an? Jeder würfelt einmal, die höchste Augenzahl beginnt, danach geht es nach Augenzahl weiter.
+// Bei Gleichstand würfeln nur die Gleichen noch einmal untereinander.
+function orderRoll(st, s) {
+  const a = die(), b = die(), O = st.ord;
+  st.dice = [a, b];
+  O.k[s].push(a + b);
+  O.q.shift();
+  ev(st, { k: 'oroll', s, d: [a, b] });
+  if (O.q.length) { st.turn = O.q[0]; return; }
+  const seats = Array.from({ length: st.n }, (_, x) => x);
+  const key = x => O.k[x].join(',');
+  const tied = seats.filter(x => seats.some(y => y !== x && key(y) === key(x)));
+  if (tied.length) {
+    O.q = tied;
+    st.turn = tied[0];
+    ev(st, { k: 'otie', who: tied.slice() });
+    return;
+  }
+  const cmp = (x, y) => {
+    for (let i = 0; i < Math.max(O.k[x].length, O.k[y].length); i++) {
+      const d = (O.k[y][i] || 0) - (O.k[x][i] || 0);
+      if (d) return d;
+    }
+    return x - y;
+  };
+  st.order = seats.sort(cmp);
+  st.turn = st.order[0];
+  st.phase = 'roll';
+  ev(st, { k: 'order', order: st.order.slice() });
+}
+const seatOrder = st => st.order || Array.from({ length: st.n }, (_, x) => x);
+
 function nextTurn(st) {
   st.dbl = 0; st.again = false; st.offers = 0; st.trade = null;
   const f0 = rentFactor(st);
-  let s = st.turn;
+  const ord = seatOrder(st);
+  let i = Math.max(0, ord.indexOf(st.turn)), s = st.turn;
   for (let k = 0; k < st.n * 2; k++) {
-    const nx = (s + 1) % st.n;
-    if (nx <= s) st.round++;
-    s = nx;
+    i = (i + 1) % st.n;
+    if (i === 0) st.round++;
+    s = ord[i];
     if (st.out[s]) continue;
     if (st.skip[s]) { st.skip[s] = false; ev(st, { k: 'skip', s }); continue; }
     break;
@@ -447,8 +483,10 @@ const tradeKey = T => `${T.from}>${T.to}:${T.get.slice().sort((a, b) => a - b).j
 const engine = {
   init(n, opts = {}) {
     const limit = Math.max(0, parseInt(opts.dauer, 10) || 0);
+    // Zuerst wird ausgewürfelt, wer anfängt (Phase 'order'); danach gilt die Reihenfolge die ganze Partie
     return {
-      n, turn: 0, phase: 'roll', round: 1, limit,
+      n, turn: 0, phase: 'order', round: 1, limit,
+      ord: { k: Array.from({ length: n }, () => []), q: Array.from({ length: n }, (_, s) => s) }, order: null,
       cash: Array(n).fill(START_CASH), pos: Array(n).fill(0), out: Array(n).fill(false),
       jail: Array(n).fill(-1), free: Array(n).fill(0), skip: Array(n).fill(false),
       owner: FIELDS.map((_, f) => (isProp(f) ? -1 : null)), level: FIELDS.map(() => 0), mort: FIELDS.map(() => false),
@@ -466,6 +504,7 @@ const engine = {
     const manage = ph === 'roll' || ph === 'act' || ph === 'buy';
     switch (m.t) {
       case 'roll': return ph === 'roll';
+      case 'order': return ph === 'order';
       case 'bail': return ph === 'roll' && st.jail[seat] >= 0 && st.cash[seat] >= BAIL;
       case 'card': return ph === 'roll' && st.jail[seat] >= 0 && st.free[seat] > 0;
       case 'buy': return ph === 'buy' && st.cash[seat] >= FIELDS[st.pos[seat]].p;
@@ -499,6 +538,7 @@ const engine = {
     const s = st.turn;
     switch (m.t) {
       case 'roll': doRoll(st, s); break;
+      case 'order': orderRoll(st, s); break;
       case 'pay': case 'auto': settle(st, st.due[0]); nextDue(st); break;
       case 'bail': pay(st, s, BAIL, -1); st.jail[s] = -1; ev(st, { k: 'bail', s, amt: BAIL }); break;
       case 'card': st.free[s]--; st.jail[s] = -1; ev(st, { k: 'freecard', s }); break;
@@ -573,6 +613,9 @@ const engine = {
     (st.ev || []).forEach(e => {
       if (e.k === 'owe' && !owed) { wait += 900; owed = true; }
       if (e.k === 'roll') wait += ROLL_MS;
+      if (e.k === 'oroll') wait += ROLL_MS + 700;
+      if (e.k === 'otie') wait += 900;
+      if (e.k === 'order') wait += 1600;
       if (e.k === 'move') wait += Math.min(Math.abs(e.steps), 14) * STEP_MS + 180;
       if (e.k === 'card') wait += 1500;
       if (e.k === 'jail') wait += 700;
@@ -759,6 +802,7 @@ function aiManage(st, s, level, res) {
 
 function aiMove(st, s, level) {
   const ph = st.phase;
+  if (ph === 'order') return { t: 'order' };
   if (ph === 'pay') return { t: engine.valid(st, s, { t: 'pay' }) ? 'pay' : 'auto' };
   if (ph === 'trade') {
     if (aiAccepts(st, level)) return { t: 'accept' };
@@ -822,6 +866,9 @@ function describeEvents(evs, nameOf) {
         break;
       }
       case 'move': out.push(V(who, 'ziehst', 'zieht') + ` nach ${FIELDS[e.to].name}.`); break;
+      case 'oroll': out.push(V(who, 'würfelst', 'würfelt') + ` um den Anfang: ${e.d[0]} + ${e.d[1]} = ${e.d[0] + e.d[1]}.`); break;
+      case 'otie': out.push(`Gleichstand – ${andList(e.who.map(x => nameOf(x)))} würfeln noch einmal.`); break;
+      case 'order': out.push(`Reihenfolge: ${e.order.map((x, i) => `${i + 1}. ${nameOf(x)}`).join(', ')}.`); break;
       case 'start': out.push(`+${fmt(e.amt)} Marktgeld.`); break;
       case 'buy': out.push(V(who, 'kaufst', 'kauft') + ` ${FIELDS[e.f].name} für ${fmt(e.amt)}.`); break;
       case 'nobuy': out.push(V(who, 'kaufst', 'kauft') + ` ${FIELDS[e.f].name} nicht.`); break;
@@ -1181,15 +1228,16 @@ const view = (() => {
     tipEl.style.top = `${Math.max(4, Math.min(br.height - th - 4, y))}px`;
   }
   // Würfeln per Tipp auf die Würfel
+  const rollMove = st => ({ t: st.phase === 'order' ? 'order' : 'roll' });
   function canRoll() {
     if (!current) return false;
     const { st, c } = current;
-    return c.canMove && !c.over && engine.valid(st, c.me, { t: 'roll' });
+    return c.canMove && !c.over && engine.valid(st, c.me, rollMove(st));
   }
   function rollByDice() {
     if (!canRoll() || actions.classList.contains('wait')) return;
     diceEl.classList.remove('can');
-    ctx.move({ t: 'roll' });
+    ctx.move(rollMove(current.st));
   }
 
   /* --- Figuren --- */
@@ -1460,7 +1508,8 @@ const view = (() => {
     if (over) turnEl.textContent = 'Spiel vorbei';
     else {
       const who = c.nameOf(active);
-      turnEl.append(pawn(active), text(who === 'Du' ? 'Du bist am Zug' : `${who} ist am Zug`));
+      if (st.phase === 'order') turnEl.append(pawn(active), text(who === 'Du' ? 'Du würfelst um den Anfang' : `${who} würfelt um den Anfang`));
+      else turnEl.append(pawn(active), text(who === 'Du' ? 'Du bist am Zug' : `${who} ist am Zug`));
     }
     if (active !== lastActive && lastActive !== -1 && !ctx.reduced) {
       turnEl.style.animationDelay = `${delay}ms`;
@@ -1471,6 +1520,7 @@ const view = (() => {
     roundEl.textContent = st.limit ? `Runde ${Math.min(st.round, st.limit)} von ${st.limit}`
       : `Runde ${st.round}` + (fac > 1 ? ` · Mieten ×${factorText(fac)}` : st.round >= INFL_FROM - 5 ? ` · Teuerung ab Runde ${INFL_FROM}` : '');
     roundEl.classList.toggle('teuer', fac > 1);
+    if (st.phase === 'order') roundEl.textContent = 'Wer fängt an?';
 
     const card = (st.ev || []).find(e => e.k === 'card');
     letterEl.hidden = !card;
@@ -1485,8 +1535,22 @@ const view = (() => {
       if (changed && !ctx.reduced) { letterEl.style.animationDelay = `${delay}ms`; restart(letterEl, 'show'); }
     }
     const deal = (st.ev || []).find(e => e.k === 'accept');
-    dealEl.hidden = !deal;
-    if (deal) {
+    const ordEv = (st.ev || []).find(e => e.k === 'order');
+    dealEl.hidden = !deal && !ordEv;
+    if (ordEv) {
+      // Reihenfolge steht fest: kurz in der Mitte zeigen, sobald die Würfel liegen
+      dealEl.innerHTML = '';
+      const h = make('b');
+      h.textContent = 'So wird gespielt';
+      const ol = make('ol', 'ord-list');
+      ordEv.order.forEach(x => {
+        const li = make('li');
+        li.append(pawn(x), text(c.nameOf(x)), make('span', 'ord-v', String(st.ord.k[x].join(' · '))));
+        ol.appendChild(li);
+      });
+      dealEl.append(h, ol);
+      if (changed && !ctx.reduced) { dealEl.style.animationDelay = `${delay}ms`; restart(dealEl, 'show'); }
+    } else if (deal) {
       dealEl.innerHTML = '';
       const h = make('b');
       h.textContent = 'Handel abgeschlossen';
@@ -1603,6 +1667,9 @@ const view = (() => {
   }
   function renderPlayers(st, c, delay) {
     if (plEls.length !== st.n) buildPlayers(st);
+    // in der ausgewürfelten Reihenfolge anzeigen
+    const ord = seatOrder(st);
+    if (ord.some((x, i) => playersEl.children[i] !== plEls[x].b)) ord.forEach(x => playersEl.appendChild(plEls[x].b));
     const over = c.over || st.phase === 'over';
     const active = turnOwner(st);
     const viewing = fieldsOf === null ? c.me : fieldsOf;
@@ -1622,7 +1689,7 @@ const view = (() => {
         const n = owned(st, s).length;
         tags.push(over ? 'Vermögen' : n === 1 ? '1 Feld' : `${n} Felder`);
       }
-      if (!over && s === active) tags.push('am Zug');
+      if (!over && s === active) tags.push(st.phase === 'order' ? 'würfelt' : 'am Zug');
       if (st.phase === 'trade' && st.trade.to === s) tags.push('prüft Angebot');
       if (!over && st.phase === 'pay' && st.turn === s) tags.push('muss zahlen');
       if (st.jail[s] >= 0) tags.push('im Kerker');
@@ -1653,6 +1720,10 @@ const view = (() => {
       return;
     }
     const s = st.turn;
+    if (st.phase === 'order') {
+      renderOrder(st, c);
+      return;
+    }
     if (st.phase === 'pay' && st.due && st.due.length) {
       const d = st.due[0];
       const box = make('div', 'offer-box pay-box');
@@ -1715,6 +1786,33 @@ const view = (() => {
     }
   }
 
+  // Auswürfeln, wer anfängt: alle Würfe, wer noch dran ist, und der Knopf
+  function renderOrder(st, c) {
+    const O = st.ord, box = make('div', 'offer-box ord-box');
+    const h = make('b', 'ob-head');
+    h.textContent = 'Wer fängt an?';
+    const p = make('small', 'pb-why');
+    p.textContent = O.q.some(x => O.k[x].length > 0)
+      ? `Gleichstand – ${andList(O.q.map(x => c.nameOf(x)))} würfeln noch einmal.`
+      : 'Alle würfeln einmal. Die höchste Augenzahl beginnt, dann geht es nach Augenzahl weiter.';
+    box.append(h, p);
+    const ul = make('ul', 'ord-rows');
+    const last = (st.ev || []).find(e => e.k === 'oroll');
+    for (let x = 0; x < st.n; x++) {
+      const li = make('li', x === st.turn ? 'now' : '');
+      const v = make('b', 'ord-v');
+      v.textContent = O.k[x].length ? O.k[x].join(' · ') : x === st.turn ? 'würfelt …' : '–';
+      // der neue Wurf erscheint erst, wenn die Würfel liegen
+      if (last && last.s === x && !ctx.reduced) { v.classList.add('fresh'); v.style.animationDelay = `${Math.round(ROLL_MS * speed())}ms`; }
+      li.append(pawn(x), text(c.nameOf(x)), v);
+      ul.appendChild(li);
+    }
+    box.appendChild(ul);
+    actions.appendChild(box);
+    if (c.canMove && st.turn === c.me) actions.append(button('Würfeln', () => ctx.move({ t: 'order' }), 'primary'));
+    else note(`Warte, bis ${c.nameOf(st.turn)} gewürfelt hat …`, st.turn);
+  }
+
   /* --- Feld-Details mit Verwalten --- */
   function renderInfo() {
     if (!current) return;
@@ -1736,8 +1834,7 @@ const view = (() => {
       pr.textContent = fmt(F.p);
       head.appendChild(pr);
     }
-    const town = F.t === 'town';
-    if (town && can3d()) {
+    if (can3d()) {
       const tg = make('button', 'fi-3d', '3D');
       tg.type = 'button';
       tg.setAttribute('aria-pressed', String(use3d));
@@ -1750,7 +1847,7 @@ const view = (() => {
       head.appendChild(tg);
     }
     info.appendChild(head);
-    if (town && use3d && can3d()) show3d(st, f);
+    if (use3d && can3d()) show3d(st, f);
 
     if (!isProp(f)) {
       const p = make('p', 'fi-text');
@@ -1859,18 +1956,24 @@ const view = (() => {
   }
   function show3d(st, f) {
     if (!stage()) return;
-    const o = st.owner[f], l = st.level[f];
-    const what = o < 0 ? 'Frei – zu kaufen' : l >= MAX_LEVEL ? 'Burg' : l === 0 ? 'Bauplatz' : l === 1 ? '1 Haus' : `${l} Häuser`;
-    stageLbl.textContent = what + (st.mort[f] ? ' · verpfändet' : '');
-    stageEl.classList.toggle('mort', Boolean(st.mort[f]));
-    scene3d.canvas.setAttribute('aria-label', `3D-Ansicht von ${FIELDS[f].name}: ${stageLbl.textContent}`);
+    const F = FIELDS[f], prop = isProp(f), o = prop ? st.owner[f] : -1, l = st.level[f];
+    let what = '';
+    if (prop && o < 0) what = 'Frei – zu kaufen';
+    else if (F.t === 'town') what = l >= MAX_LEVEL ? 'Burg' : l === 0 ? 'Bauplatz' : l === 1 ? '1 Haus' : `${l} Häuser`;
+    else if (F.t === 'route') what = `${countType(st, o, 'route')} von 4 Handelswegen`;
+    else if (F.t === 'work') what = `${countType(st, o, 'work')} von 2 Betrieben`;
+    if (prop && st.mort[f]) what += ' · verpfändet';
+    stageLbl.textContent = what;
+    stageLbl.hidden = !what;
+    stageEl.classList.toggle('mort', Boolean(prop && st.mort[f]));
+    scene3d.canvas.setAttribute('aria-label', `3D-Ansicht von ${F.name}` + (what ? `: ${what}` : ''));
     info.appendChild(stageEl);
     // Gerade gebaut oder abgerissen: einmal von der alten Stufe aus zeigen
     let from;
     if (buildAnim && buildAnim.f === f && buildAnim.moves === st.moves && !ctx.reduced) { from = buildAnim.from; buildAnim = null; }
     scene3d.show({
-      id: f, group: FIELDS[f].g, color: fieldColor(f), level: l,
-      owner: o >= 0 ? colorOf(o) : null, from, spd: speed(),
+      id: f, model: F.t === 'town' ? 'town' : F.m3, group: F.g, color: prop ? fieldColor(f) : null, level: l,
+      owner: prop && o >= 0 ? colorOf(o) : null, prop, from, spd: speed(),
     });
   }
 
@@ -2524,7 +2627,7 @@ const view = (() => {
       }
       stopAnims();
       const same = old && old.n === st.n ? old : null;
-      const start = paintDice(st, Boolean(same) && (st.ev || []).some(e => e.k === 'roll'));
+      const start = paintDice(st, Boolean(same) && (st.ev || []).some(e => e.k === 'roll' || e.k === 'oroll'));
       delay = animate(same, st, start);
       // Antwort auf dein Angebot kurz einblenden
       const ans = old && (st.ev || []).find(e => (e.k === 'accept' || e.k === 'decline') && e.to === c.me && e.s !== c.me);
@@ -2571,7 +2674,7 @@ const view = (() => {
 GameShell.start({
   id: 'handelsherren',
   title: 'Handelsherren',
-  protocol: 1,
+  protocol: 2,
   engine,
   view,
   counts: [2, 3, 4, 5, 6],
@@ -2583,7 +2686,9 @@ GameShell.start({
   playerInfo(st, seat) {
     return { out: st.out[seat], sub: st.out[seat] ? 'pleite' : fmt(st.cash[seat]) };
   },
-  rulesHtml: `<p>Würfle über den Rundkurs, kaufe <b>Städte</b>, <b>Handelswege</b> und <b>Betriebe</b> und kassiere Miete, wenn andere dort landen.
+  rulesHtml: `<p><b>Wer fängt an?</b> Zu Beginn würfelt jeder einmal. Die höchste Augenzahl beginnt, danach geht es nach Augenzahl weiter;
+    bei Gleichstand würfeln nur diese Spieler noch einmal. Diese Reihenfolge gilt für die ganze Partie.</p>
+    <p>Würfle über den Rundkurs, kaufe <b>Städte</b>, <b>Handelswege</b> und <b>Betriebe</b> und kassiere Miete, wenn andere dort landen.
     Jeder startet mit 1.200 Talern (T). Wer am <b>Stadttor</b> vorbeizieht, bekommt 150 T Marktgeld.</p>
     <ul><li><b>Städte:</b> Gehört dir eine ganze Farbgruppe, verdoppelt sich die Miete und du darfst bauen – bis zu 3 Häuser, dann eine Burg.
     Gebaut wird gleichmäßig. Tippe ein Feld an, um Mieten zu sehen und zu bauen.</li>
@@ -2595,7 +2700,7 @@ GameShell.start({
     <li><b>Handeln:</b> Biete anderen Felder und Taler an, sie nehmen an oder lehnen ab. Felder einer Gruppe mit Gebäuden kann man nicht handeln.</li></ul>
     <p>Musst du zahlen, öffnet sich das <b>Zahlfenster</b>: Es zeigt, an wen und wofür. Fehlt Geld, verpfände Felder oder reiße Gebäude ab –
     oder tippe auf <b>Automatisch</b>, dann wird das Günstigste zuerst verpfändet und verkauft. Reicht auch alles zusammen nicht, bist du pleite.</p>
-    <p>In der Feldkarte zeigt eine <b>3D-Ansicht</b> die Stadt – jede Farbgruppe hat ihren eigenen Baustil,
+    <p>In der Feldkarte zeigt eine <b>3D-Ansicht</b> jedes Feld. Jede Farbgruppe hat ihren eigenen Baustil,
     und wenn jemand baut, entstehen Häuser und Burg dort Stück für Stück. Mit dem Knopf „3D“ lässt sie sich ausblenden.</p>
     <p>Bei „Bis Pleite“ gewinnt, wer übrig bleibt. Damit jede Partie ein Ende findet, gibt es dort die <b>Teuerung</b>:
     Ab Runde ${INFL_FROM} steigen alle Mieten alle ${INFL_EVERY} Runden um die Hälfte.
@@ -2606,12 +2711,14 @@ GameShell.start({
     return describeEvents(vis.ev || [], ctx.nameOf);
   },
   waitText(vis, name) {
+    if (vis && vis.phase === 'order') return `${name} würfelt um den Anfang …`;
     if (vis && vis.phase === 'trade') return `${name} prüft das Angebot …`;
     if (vis && vis.phase === 'pay') return `${name} muss zahlen …`;
     return '';
   },
   hint(vis) {
     const s = vis.turn;
+    if (vis.phase === 'order') return 'Würfle, wer anfängt.';
     if (vis.phase === 'trade') return (vis.trade.round || 0) < MAX_COUNTER ? 'Annehmen, ablehnen oder Gegenvorschlag?' : 'Annehmen oder ablehnen?';
     if (vis.phase === 'pay') return 'Zahlen – oder vorher verpfänden und abreißen.';
     if (vis.phase === 'buy') return `${FIELDS[vis.pos[s]].name} ist frei – kaufen?`;
