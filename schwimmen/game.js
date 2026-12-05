@@ -217,8 +217,8 @@ const handText = h => {
 };
 
 const view = (() => {
-  let ctx, root, felt, el = {}, seats = [], crowded = false, seatKey = '', current = null, prev = null;
-  let selH = -1, selT = -1, flyers = [];
+  let ctx, root, felt, el = {}, seats = [], crowded = false, oppCount = 0, seatKey = '', current = null, prev = null;
+  let selH = -1, selT = -1, flyers = [], resizeHooked = false;
   const bubbleTimers = {};
 
   function make(tag, cls, html) {
@@ -283,6 +283,11 @@ const view = (() => {
     el.btnKnock.addEventListener('click', () => act({ t: 'knock' }));
     root.append(felt, el.actions);
     host.appendChild(root);
+    // Drehen/Fenstergröße: Platzverhältnisse neu bewerten
+    if (!resizeHooked) {
+      resizeHooked = true;
+      addEventListener('resize', () => { if (current && root && root.isConnected) render(current.st, current.c); });
+    }
   }
 
   // Gegner im Bogen über dem Tisch, in Zugreihenfolge nach mir
@@ -292,8 +297,10 @@ const view = (() => {
     const opp = [];
     for (let k = 1; k < n; k++) opp.push((me + k) % n);
     const m = opp.length;
-    crowded = m >= 4;
-    el.seats.classList.toggle('crowded', crowded);
+    oppCount = m;
+    crowded = false;
+    el.seats.classList.remove('crowded');
+    updateTight();
     // Außen sitzen die Gegner tiefer (Bogen) – den Platz dafür unten freihalten
     const arc = m > 2 ? 26 : 8;
     el.seats.style.paddingBottom = `${m > 1 ? arc : 0}px`;
@@ -311,7 +318,16 @@ const view = (() => {
     });
   }
 
-  // Bei vielen Gegnern ist der Platz knapp: „Computer 5“ → „Comp. 5“
+  // Eng wird es erst, wenn pro Gegner weniger als ~100 px Breite bleiben (Handy mit 5–6 Spielern)
+  function updateTight() {
+    const w = el.seats.clientWidth;
+    const tight = w ? w / Math.max(1, oppCount) < 100 : oppCount >= 4;
+    if (tight === crowded) return;
+    crowded = tight;
+    el.seats.classList.toggle('crowded', tight);
+  }
+
+  // Bei wenig Platz: „Computer 5“ → „Comp. 5“
   function seatName(name) {
     if (!crowded || name.length <= 8) return name;
     const m = /^(\S+)\s+(\d+)$/.exec(name);
@@ -385,6 +401,7 @@ const view = (() => {
     const reveal = playing ? null : st.roundEnd;
 
     // Gegner
+    updateTight();
     for (let s = 0; s < st.n; s++) {
       const S = seats[s];
       if (!S) continue;

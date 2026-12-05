@@ -81,6 +81,7 @@
 .seats.crowded .seat.revealed .card.mini { left: 17px; }
 .seats.crowded .seat.revealed .card.mini:nth-child(1) { transform: translateX(-16px); }
 .seats.crowded .seat.revealed .card.mini:nth-child(3) { transform: translateX(16px); }
+.seats.crowded .seat.revealed .card.mini:not(:last-child) .pip { visibility: hidden; }
 .seat.lost .tag, .me-area.lost .tag { background: var(--accent); color: #fff; }
 .seat .bubble {
   position: absolute; top: -8px; left: 50%; z-index: 4;
