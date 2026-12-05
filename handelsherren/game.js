@@ -762,13 +762,70 @@ const trackSize = k => (k === 1 || k === 9 ? RING : 1);
 const trackPos = (k, d) => `calc((100% - ${8 * GAP}px) * ${((trackMid(k) + d * trackSize(k)) / TOTAL).toFixed(4)} + ${(k - 1) * GAP}px)`;
 const ROUTE_C = '#8a6a4a', WORK_C = '#6d7885';
 const fieldColor = f => (FIELDS[f].g ? GROUPS[FIELDS[f].g].color : FIELDS[f].t === 'route' ? ROUTE_C : WORK_C);
-// Kleine Häuser (Fachwerk mit Ziegeldach) und eine Burg mit Fahne in der Farbe des Besitzers
-const HOUSE = '<svg class="house" viewBox="0 0 14 14" aria-hidden="true"><path class="rf" d="M7 .9 13.5 6.6H.5z"/><path class="ch" d="M9.8 1.8h1.6v3.2L9.8 3.6z"/><rect class="wl" x="2" y="6.1" width="10" height="7.3" rx=".5"/><path class="dr" d="M5.7 13.4V10.3a1.3 1.3 0 0 1 2.6 0v3.1z"/><rect class="wn" x="2.9" y="7.5" width="1.9" height="1.7" rx=".3"/><rect class="wn" x="9.2" y="7.5" width="1.9" height="1.7" rx=".3"/></svg>';
-const CASTLE = '<svg class="castle" viewBox="0 0 28 24" aria-hidden="true"><path class="fp" d="M14 .4v6.4"/><path class="fl" d="M14.3 .6 19.6 2.2 14.3 3.8z"/><path class="st2" d="M7.5 23.6V11h1.7v1.6h1.8V11h1.8v1.6h2.4V11h1.8v1.6h1.8V11h1.7v12.6z"/><path class="st" d="M1 23.6V6.2h1.8v1.9h1.6V6.2h1.8v1.9h1.6V6.2h1.8v17.4zM18.4 23.6V6.2h1.8v1.9h1.6V6.2h1.8v1.9h1.6V6.2H27v17.4zM11.3 23.6V7.6h1.6v1.7h2.2V7.6h1.6v16z"/><path class="gt" d="M11.6 23.6v-4.8a2.4 2.4 0 0 1 4.8 0v4.8z"/><rect class="wn" x="4.1" y="11.5" width="1.6" height="2.6" rx=".8"/><rect class="wn" x="22.3" y="11.5" width="1.6" height="2.6" rx=".8"/></svg>';
+// Fachwerkhaus von schräg vorn: Giebel hell, Seitenwand im Schatten, Dach mit Schornstein
+const HOUSE = '<svg class="house" viewBox="0 0 24 24" aria-hidden="true">'
+  + '<path class="ws" d="M13 22v-8.8l8-2.2V20z"/>'
+  + '<path class="wf" d="M3 22v-8.8l5-4.8 5 4.8V22z"/>'
+  + '<path class="tb" d="M3 16.6h10M3.5 13v9M12.5 13v9M3.5 16.6 6 14M12.5 16.6 10 14M13 16.6l8-2.2M17 12.1v8.9"/>'
+  + '<path class="rs" d="M8 8.4 16 6.2l5.7 5.2-8.5 2.4z"/>'
+  + '<path class="rl" d="M16 6.2l5.7 5.2-.9.25L15.2 6.5z"/>'
+  + '<path class="rt" d="M8 7.2 2.2 13.1l1 .6L8 9l4.9 4.7.9-.5z"/>'
+  + '<path class="ch" d="M16.6 8.3V4.5h1.9v3.3z"/><path class="cc" d="M16.3 4.6h2.5v-.9h-2.5z"/>'
+  + '<path class="dr" d="M7 22v-3.3a1 1 0 0 1 2 0V22z"/>'
+  + '<path class="wn" d="M4.4 17.6h1.6v1.8H4.4zM10 17.6h1.6v1.8H10zM14.5 17.3l1.6-.44v1.84l-1.6.44zM18 16.34l1.6-.44v1.84l-1.6.44z"/>'
+  + '<circle class="wn" cx="8" cy="12.3" r=".85"/></svg>';
+// Burg: Bergfried mit Fahne, Ringmauer mit Tor, zwei Rundtürme mit spitzen Dächern
+const CASTLE = '<svg class="castle" viewBox="0 0 40 34" aria-hidden="true">'
+  + '<path class="pole" d="M19.5 9V.6"/><path class="bn" d="M19.7.8h6.6l-1.7 1.7 1.7 1.7h-6.6z"/>'
+  + '<path class="st2" d="M24.5 26V9.5l4-1.4V24.6z"/>'
+  + '<path class="st" d="M14.5 26V9.5h1.5V7.6h1.8v1.9h1.6V7.6h1.8v1.9h1.6V7.6h1.8v1.9h1.4V26z"/>'
+  + '<path class="st2" d="M24.5 9.5V7.4l1.5-.5v2.1zM27 8.6V6.5l1.5-.5v2.1z"/>'
+  + '<path class="wn" d="M18.9 11.5h1.4v2.4h-1.4zM18.9 16h1.4v2.4h-1.4z"/>'
+  + '<path class="st" d="M6 31.5V18.2h1.6v-1.8h1.8v1.8h1.7v-1.8h1.8v1.8h1.7v-1.8h1.8v1.8h1.7v-1.8h1.8v1.8h1.7v-1.8h1.8v1.8h1.7v-1.8h1.8v1.8h1.7v-1.8h1.8v1.8H34v13.3z"/>'
+  + '<path class="jt" d="M7.5 22h4M13.5 25.5h3M25 21.5h5M8 28h5M27.5 28.5h4"/>'
+  + '<path class="gt" d="M17 31.5v-5.6a3 3 0 0 1 6 0v5.6z"/>'
+  + '<path class="pc" d="M18.5 24v7.5M20 23v8.5M21.5 24v7.5M17 27.3h6M17 29.6h6"/>'
+  + '<path class="st" d="M2 14h8v17.2a4 1.1 0 0 1-8 0zM30 14h8v17.2a4 1.1 0 0 1-8 0z"/>'
+  + '<path class="st2" d="M6.9 14H10v17.2a4 1.1 0 0 1-3.1 1.05zM34.9 14H38v17.2a4 1.1 0 0 1-3.1 1.05z"/>'
+  + '<path class="wn" d="M5.3 19.5h1.3v2.2H5.3zM33.3 19.5h1.3v2.2h-1.3z"/>'
+  + '<path class="rf" d="M1.2 14.4 6 4l4.8 10.4a4.8 1.3 0 0 1-9.6 0zM29.2 14.4 34 4l4.8 10.4a4.8 1.3 0 0 1-9.6 0z"/>'
+  + '<path class="rf2" d="M6 4l4.8 10.4a4.8 1.3 0 0 1-4.8 1.3zM34 4l4.8 10.4a4.8 1.3 0 0 1-4.8 1.3z"/>'
+  + '<path class="pole" d="M6 4V1.2M34 4V1.2"/><path class="pn" d="M6.1 1.2l2.7.8-2.7.8zM34.1 1.2l2.7.8-2.7.8z"/></svg>';
+// Für die Feldkarten: Häuser nebeneinander bzw. die Burg
 const buildingsHtml = l => (l >= MAX_LEVEL ? CASTLE : HOUSE.repeat(l));
+// Auf dem Brett: kleines Dorf (1–3 Häuser, hinten kleiner) oder die Burg; der vorderste Schornstein raucht
+function villageHtml(l, f) {
+  if (l <= 0) return '';
+  if (l >= MAX_LEVEL) return `<span class="vill burg"><span class="bw">${CASTLE}</span></span>`;
+  let h = `<span class="vill n${l}">`;
+  for (let k = 0; k < l; k++) {
+    const smoke = k === l - 1 ? `<i class="smoke" style="--sd:${-((f * 7 + k * 3) % 10) * 0.37}s"><b></b><b></b><b></b></i>` : '';
+    h += `<span class="hs h${k} v${(f + k * 2) % 3}">${HOUSE}${smoke}</span>`;
+  }
+  return h + '</span>';
+}
+// Landkarte des Reiches für die Brettmitte: Berge, Fluss, See, Wald, Äcker, Wege und die Burg auf dem Hügel
+const REALM = '<svg class="realm" viewBox="0 0 200 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true">'
+  + '<g class="acker"><path d="M18 122l28-9 9 23-28 9z"/><path d="M138 34l26 7-6 21-26-7z"/><path d="M152 148l24-5 5 20-24 5z"/></g>'
+  + '<g class="furche"><path d="M24 125l25-8M27 131l25-8M30 137l25-8M141 40l22 6M139 47l22 6M137 54l22 6M155 154l22-5M157 160l22-5M158 166l22-5"/></g>'
+  + '<g class="berg"><path d="M2 78 22 44l20 34z"/><path d="M26 80 48 38l22 42z"/><path d="M8 96 22 72l16 24z"/></g>'
+  + '<g class="schnee"><path d="M17.3 52 22 44l4.7 8-2.4-1.2-2.3 1.6-2.3-1.6zM43.2 47.2 48 38l4.8 9.2-2.6-1.3-2.2 1.7-2.2-1.7z"/></g>'
+  + '<path class="fluss" d="M210 26C176 36 166 66 138 78S92 98 98 128 58 170-10 176"/>'
+  + '<path class="flow" d="M210 26C176 36 166 66 138 78S92 98 98 128 58 170-10 176"/>'
+  + '<ellipse class="see" cx="156" cy="108" rx="15" ry="8"/>'
+  + '<path class="weg" d="M100 200c0-26 10-44 0-62s-30-34-42-56M100 138c22-12 50-8 72 8M58 82c20-12 56-16 80-4"/>'
+  + '<g class="wald">'
+  + [[78, 40], [86, 34], [92, 44], [84, 48], [100, 38], [70, 120], [62, 128], [74, 132], [130, 128], [138, 136], [124, 140], [176, 74], [184, 82], [168, 86], [30, 150], [40, 158], [24, 160]]
+    .map(([x, y]) => `<circle cx="${x}" cy="${y}" r="5"/>`).join('') + '</g>'
+  + '<g class="dorf"><path d="M120 92h6v-4l3-3 3 3v4h-12zM60 102h5v-3l2.5-2.5L70 99v3h-10zM150 60h5v-3l2.5-2.5L160 57v3h-10z"/></g>'
+  + '<path class="huegel" d="M52 200c14-34 82-34 96 0z"/>'
+  + '<path class="burgk" d="M66 196v-26h3.5v-4h3v4h2.5v-4h3v4h3.5v26zM82 196v-18h36v18zM118 196v-26h3.5v-4h3v4h2.5v-4h3v4h3.5v26zM92 178v-14h3v-4h3v4h4v-4h3v4h3v14z"/>'
+  + '<g class="rose" transform="translate(178 22)"><circle r="12"/><path d="M0-11 2.6-2.6 11 0 2.6 2.6 0 11-2.6 2.6-11 0-2.6-2.6z"/><path class="n" d="M0-11 2.6-2.6H-2.6z"/></g>'
+  + '</svg>';
 const PAWN = '<svg viewBox="0 0 20 24" aria-hidden="true"><path d="M10 1.6a4.6 4.6 0 0 1 2.6 8.4c2.4 1.6 3.9 4.9 3.9 9.4H3.5c0-4.5 1.5-7.8 3.9-9.4A4.6 4.6 0 0 1 10 1.6z"/><rect x="2.2" y="19.4" width="15.6" height="3.4" rx="1.7"/></svg>';
 
 const view = (() => {
+  let tipEl, hoverF = -1;
   let ctx, root, board, turnEl, roundEl, diceEl, letterEl, dealEl, logEl, tokensEl, playersEl, actions, info, fieldsEl;
   const cells = [];
   let tokenEls = [], timers = [];
@@ -816,12 +873,15 @@ const view = (() => {
       b.type = 'button';
       const [r, col] = cellRC(i);
       b.style.gridArea = `${r} / ${col}`;
-      if (F.g) b.style.setProperty('--gc', GROUPS[F.g].color);
+      if (isProp(i)) b.style.setProperty('--gc', fieldColor(i));
       // feste Texte aus dem Spiel selbst, keine Eingaben
       b.innerHTML = `<i class="strip"></i><span class="ic">${F.icon || ''}</span><span class="nm">${F.hy}</span><span class="bldg"></span>`
         + (F.p ? `<span class="pr">${F.p}<small> T</small></span>` : '') + '<i class="flag"></i>';
       b.setAttribute('aria-label', F.name);
       b.addEventListener('click', () => select(i));
+      // Maus über einem Feld: Gruppe hervorheben und kurze Info anzeigen
+      b.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') hoverField(i); });
+      b.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') hoverField(-1); });
       board.appendChild(b);
       cells.push({ b, bld: b.querySelector('.bldg') });
     });
@@ -851,10 +911,19 @@ const view = (() => {
       b.addEventListener('click', () => setTempo(k));
       tempoEl.appendChild(b);
     });
+    mid.insertAdjacentHTML('afterbegin', REALM);
     mid.append(turnEl, roundEl, diceEl, letterEl, dealEl, logEl, tempoEl);
     board.appendChild(mid);
+    // Würfel antippen = würfeln
+    diceEl.addEventListener('click', rollByDice);
+    diceEl.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); rollByDice(); } });
+    // Wolkenschatten ziehen langsam über das Land
+    board.appendChild(make('div', 'clouds', '<i></i><i></i>'));
     tokensEl = make('div', 'tokens');
     board.appendChild(tokensEl);
+    tipEl = make('div', 'tip');
+    tipEl.setAttribute('aria-hidden', 'true');
+    board.appendChild(tipEl);
 
     const side = make('div', 'hh-side');
     playersEl = make('div', 'players');
@@ -896,6 +965,80 @@ const view = (() => {
     sel = f;
     paintSel();
     renderInfo();
+    if (isProp(f)) pulse(groupOf(f), fieldColor(f));
+  }
+
+  /* --- Hervorheben: Gruppen, Felder eines Spielers, kurze Info --- */
+  // Alle Felder, die zusammengehören: Städte einer Farbe, alle Handelswege, beide Betriebe
+  const groupOf = f => FIELDS.map((F, k) => k).filter(k => isProp(k)
+    && (FIELDS[f].t === 'town' ? FIELDS[k].g === FIELDS[f].g : FIELDS[k].t === FIELDS[f].t));
+  function highlight(list) {
+    const set = new Set(list || []);
+    board.classList.toggle('hl', set.size > 0);
+    cells.forEach(({ b }, k) => b.classList.toggle('hl', set.has(k)));
+  }
+  function pulse(list, color) {
+    if (ctx.reduced) return;
+    list.forEach(k => { cells[k].b.style.setProperty('--hc', color); restart(cells[k].b, 'pulse'); });
+  }
+  function hoverField(f) {
+    hoverF = f;
+    if (f < 0 || !current) { highlight(null); tipEl.classList.remove('on'); return; }
+    highlight(isProp(f) ? groupOf(f) : [f]);
+    paintTip();
+  }
+  function paintTip() {
+    const f = hoverF;
+    if (f < 0 || !current) return;
+    const { st, c } = current;
+    const F = FIELDS[f];
+    tipEl.innerHTML = '';
+    tipEl.style.setProperty('--gc', isProp(f) ? fieldColor(f) : '#6b6f78');
+    const h = make('b');
+    h.textContent = `${F.icon ? F.icon + ' ' : ''}${F.name}`;
+    const k = make('small');
+    k.textContent = F.t === 'town' ? `Stadt · ${GROUPS[F.g].name}` : F.t === 'route' ? 'Handelsweg' : F.t === 'work' ? 'Betrieb' : 'Sonderfeld';
+    tipEl.append(h, k);
+    const line = (txt, o) => {
+      const p = make('span', 'tl');
+      if (o !== undefined) p.appendChild(pawn(o));
+      p.appendChild(text(txt));
+      tipEl.appendChild(p);
+    };
+    if (!isProp(f)) line(F.text || '');
+    else {
+      const o = st.owner[f];
+      if (o === null || o < 0) line(`Frei – ${fmt(F.p)}`);
+      else {
+        const who = c.nameOf(o);
+        line(who === 'Du' ? 'Dein Feld' : who, o);
+        if (st.mort[f]) line('verpfändet – keine Miete');
+        else line(F.t === 'work' ? `Miete: Augen × ${countType(st, o, 'work') === 2 ? 10 : 4}` : `Miete jetzt: ${fmt(rentOf(st, f))}`);
+        if (F.t === 'town' && st.level[f] > 0) line(levelText(st.level[f]));
+      }
+    }
+    // neben das Feld, zur Brettmitte hin
+    const br = board.getBoundingClientRect(), cr = cells[f].b.getBoundingClientRect();
+    tipEl.classList.add('on');
+    const tw = tipEl.offsetWidth, th = tipEl.offsetHeight, side = sideOf(f);
+    let x = cr.left + cr.width / 2 - br.left - tw / 2, y = cr.top + cr.height / 2 - br.top - th / 2;
+    if (side === 'top' || f === 0 || f === 8) y = cr.bottom - br.top + 6;
+    if (side === 'bottom' || f === 16 || f === 24) y = cr.top - br.top - th - 6;
+    if (side === 'left') x = cr.right - br.left + 6;
+    if (side === 'right') x = cr.left - br.left - tw - 6;
+    tipEl.style.left = `${Math.max(4, Math.min(br.width - tw - 4, x))}px`;
+    tipEl.style.top = `${Math.max(4, Math.min(br.height - th - 4, y))}px`;
+  }
+  // Würfeln per Tipp auf die Würfel
+  function canRoll() {
+    if (!current) return false;
+    const { st, c } = current;
+    return c.canMove && !c.over && engine.valid(st, c.me, { t: 'roll' });
+  }
+  function rollByDice() {
+    if (!canRoll() || actions.classList.contains('wait')) return;
+    diceEl.classList.remove('can');
+    ctx.move({ t: 'roll' });
   }
 
   /* --- Figuren --- */
@@ -933,6 +1076,12 @@ const view = (() => {
     { duration: land ? ms * 2.2 : ms, easing: 'ease-out' });
     if (sh) sh.animate([{ transform: 'none', opacity: 1 }, { transform: 'scale(.5)', opacity: 0.35, offset: 0.42 }, { transform: 'none', opacity: 1 }],
       { duration: land ? ms * 2.2 : ms, easing: 'ease-out' });
+  }
+  function trail(f, s) {
+    const b = cells[f] && cells[f].b;
+    if (!b) return;
+    b.style.setProperty('--tc', colorOf(s));
+    restart(b, 'trail');
   }
   // Ring in Spielerfarbe, wo eine Figur landet
   function ripple(s, f, delay) {
@@ -985,7 +1134,7 @@ const view = (() => {
         for (let k = 0; k < n; k++) {
           f = (f + dir + N_FIELDS) % N_FIELDS;
           const ff = f, last = k === n - 1;
-          at(t, () => { place(e.s, ff); hop(e.s, step, false, last); });
+          at(t, () => { place(e.s, ff); hop(e.s, step, false, last); trail(ff, e.s); });
           t += step;
         }
         ripple(e.s, e.to, t);
@@ -1062,10 +1211,18 @@ const view = (() => {
       const want = l >= MAX_LEVEL ? 'B' : String(l);
       if (bld.dataset.l !== want) {
         bld.dataset.l = want;
-        bld.innerHTML = buildingsHtml(l);
+        bld.innerHTML = villageHtml(l, f);
         b.classList.toggle('built', l > 0);
-        // neues Haus bzw. die Burg fällt von oben ins Feld
-        if (fresh && l > lastLevel[f] && bld.lastElementChild) bld.lastElementChild.classList.add('pop');
+        // neues Haus bzw. die Burg wächst aus dem Boden, Staub wirbelt auf
+        if (fresh && l > lastLevel[f]) {
+          const v = bld.firstElementChild;
+          const neu = l >= MAX_LEVEL ? v.querySelector('.bw') : v.querySelector(`.h${l - 1}`);
+          if (neu) neu.classList.add('build');
+          const dust = make('i', 'dust', '<b></b><b></b><b></b><b></b>');
+          v.appendChild(dust);
+          setTimeout(() => dust.remove(), 1400 * speed());
+          restart(b, 'buildfx');
+        }
       }
     });
     lastOwner = st.owner.slice();
@@ -1233,8 +1390,11 @@ const view = (() => {
       const line = make('span', 'pl-line');
       line.append(cash, sub);
       b.append(pawn(s), nm, line);
+      b.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse' && current) highlight(owned(current.st, s)); });
+      b.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') highlight(null); });
       b.addEventListener('click', () => {
         if (!current) return;
+        pulse(owned(current.st, s), colorOf(s));
         fieldsOf = s === current.c.me ? null : s;
         renderPlayers(current.st, current.c, 0);
         renderFields(current.st, current.c);
@@ -1787,6 +1947,15 @@ const view = (() => {
     renderActions(st, c);
     renderInfo();
     renderFields(st, c);
+    // Würfel antippbar, sobald die Figuren stehen
+    const roll = canRoll();
+    diceEl.classList.toggle('can', roll && delay === 0);
+    if (roll && delay > 0) at(delay, () => diceEl.classList.add('can'));
+    diceEl.title = roll ? 'Antippen zum Würfeln' : '';
+    diceEl.tabIndex = roll ? 0 : -1;
+    if (roll) diceEl.setAttribute('role', 'button'); else diceEl.removeAttribute('role');
+    diceEl.setAttribute('aria-label', roll ? 'Würfeln' : 'Würfel');
+    if (hoverF >= 0) paintTip();
     if (T.dlg && T.dlg.open) paintTrade();
     if (myOffer(st, c)) showOffer(false);
   }
