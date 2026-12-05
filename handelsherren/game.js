@@ -775,8 +775,9 @@ const HOUSE = '<svg class="house" viewBox="0 0 24 24" aria-hidden="true">'
   + '<path class="wn" d="M4.4 17.6h1.6v1.8H4.4zM10 17.6h1.6v1.8H10zM14.5 17.3l1.6-.44v1.84l-1.6.44zM18 16.34l1.6-.44v1.84l-1.6.44z"/>'
   + '<circle class="wn" cx="8" cy="12.3" r=".85"/></svg>';
 // Burg: Bergfried mit Fahne, Ringmauer mit Tor, zwei Rundtürme mit spitzen Dächern
-const CASTLE = '<svg class="castle" viewBox="0 0 40 34" aria-hidden="true">'
-  + '<path class="pole" d="M19.5 9V.6"/><path class="bn" d="M19.7.8h6.6l-1.7 1.7 1.7 1.7h-6.6z"/>'
+const CASTLE_BN = '<path class="bn" d="M19.7.8h6.6l-1.7 1.7 1.7 1.7h-6.6z"/>';
+const CASTLE_PN = '<path class="pn" d="M6.1 1.2l2.7.8-2.7.8zM34.1 1.2l2.7.8-2.7.8z"/>';
+const CASTLE_BODY = '<path class="pole" d="M19.5 9V.6"/>%BN%'
   + '<path class="st2" d="M24.5 26V9.5l4-1.4V24.6z"/>'
   + '<path class="st" d="M14.5 26V9.5h1.5V7.6h1.8v1.9h1.6V7.6h1.8v1.9h1.6V7.6h1.8v1.9h1.4V26z"/>'
   + '<path class="st2" d="M24.5 9.5V7.4l1.5-.5v2.1zM27 8.6V6.5l1.5-.5v2.1z"/>'
@@ -790,13 +791,21 @@ const CASTLE = '<svg class="castle" viewBox="0 0 40 34" aria-hidden="true">'
   + '<path class="wn" d="M5.3 19.5h1.3v2.2H5.3zM33.3 19.5h1.3v2.2h-1.3z"/>'
   + '<path class="rf" d="M1.2 14.4 6 4l4.8 10.4a4.8 1.3 0 0 1-9.6 0zM29.2 14.4 34 4l4.8 10.4a4.8 1.3 0 0 1-9.6 0z"/>'
   + '<path class="rf2" d="M6 4l4.8 10.4a4.8 1.3 0 0 1-4.8 1.3zM34 4l4.8 10.4a4.8 1.3 0 0 1-4.8 1.3z"/>'
-  + '<path class="pole" d="M6 4V1.2M34 4V1.2"/><path class="pn" d="M6.1 1.2l2.7.8-2.7.8zM34.1 1.2l2.7.8-2.7.8z"/></svg>';
+  + '<path class="pole" d="M6 4V1.2M34 4V1.2"/>%PN%';
+const castleSvg = (bn, pn) => `<svg class="castle" viewBox="0 0 40 34" aria-hidden="true">${CASTLE_BODY.replace('%BN%', bn).replace('%PN%', pn)}</svg>`;
+// Feldkarten: Burg mit Fahnen in einem Bild
+const CASTLE = castleSvg(CASTLE_BN, CASTLE_PN);
+// Brett: Fahnen als eigene kleine Bilder darüber – so wehen sie, ohne dass die Burg neu gezeichnet werden muss
+const CASTLE_ANIM = castleSvg('', '')
+  + '<svg class="flg bn" viewBox="19.5 .5 7.1 4" aria-hidden="true"><path d="M19.7.8h6.6l-1.7 1.7 1.7 1.7h-6.6z"/></svg>'
+  + '<svg class="flg pn fl-l" viewBox="5.9 1 3.1 2" aria-hidden="true"><path d="M6.1 1.2l2.7.8-2.7.8z"/></svg>'
+  + '<svg class="flg pn fl-r" viewBox="33.9 1 3.1 2" aria-hidden="true"><path d="M34.1 1.2l2.7.8-2.7.8z"/></svg>';
 // Für die Feldkarten: Häuser nebeneinander bzw. die Burg
 const buildingsHtml = l => (l >= MAX_LEVEL ? CASTLE : HOUSE.repeat(l));
 // Auf dem Brett: kleines Dorf (1–3 Häuser, hinten kleiner) oder die Burg; der vorderste Schornstein raucht
 function villageHtml(l, f) {
   if (l <= 0) return '';
-  if (l >= MAX_LEVEL) return `<span class="vill burg"><span class="bw">${CASTLE}</span></span>`;
+  if (l >= MAX_LEVEL) return `<span class="vill burg"><span class="bw">${CASTLE_ANIM}</span></span>`;
   let h = `<span class="vill n${l}">`;
   for (let k = 0; k < l; k++) {
     const smoke = k === l - 1 ? `<i class="smoke" style="--sd:${-((f * 7 + k * 3) % 10) * 0.37}s"><b></b><b></b><b></b></i>` : '';
@@ -805,13 +814,17 @@ function villageHtml(l, f) {
   return h + '</span>';
 }
 // Landkarte des Reiches für die Brettmitte: Berge, Fluss, See, Wald, Äcker, Wege und die Burg auf dem Hügel
-const REALM = '<svg class="realm" viewBox="0 0 200 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true">'
+// Drei übereinanderliegende Bilder in derselben Reihenfolge wie vorher: darunter – Strömung – darüber.
+// Nur die Strömung bewegt sich und liegt auf eigener Ebene; der Rest wird nur einmal gezeichnet.
+const REALM_SVG = '<svg viewBox="0 0 200 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true"';
+const REALM = '<div class="realm">' + REALM_SVG + '>'
   + '<g class="acker"><path d="M18 122l28-9 9 23-28 9z"/><path d="M138 34l26 7-6 21-26-7z"/><path d="M152 148l24-5 5 20-24 5z"/></g>'
   + '<g class="furche"><path d="M24 125l25-8M27 131l25-8M30 137l25-8M141 40l22 6M139 47l22 6M137 54l22 6M155 154l22-5M157 160l22-5M158 166l22-5"/></g>'
   + '<g class="berg"><path d="M2 78 22 44l20 34z"/><path d="M26 80 48 38l22 42z"/><path d="M8 96 22 72l16 24z"/></g>'
   + '<g class="schnee"><path d="M17.3 52 22 44l4.7 8-2.4-1.2-2.3 1.6-2.3-1.6zM43.2 47.2 48 38l4.8 9.2-2.6-1.3-2.2 1.7-2.2-1.7z"/></g>'
-  + '<path class="fluss" d="M210 26C176 36 166 66 138 78S92 98 98 128 58 170-10 176"/>'
-  + '<path class="flow" d="M210 26C176 36 166 66 138 78S92 98 98 128 58 170-10 176"/>'
+  + '<path class="fluss" d="M210 26C176 36 166 66 138 78S92 98 98 128 58 170-10 176"/></svg>'
+  + REALM_SVG + ' class="rl-flow"><path class="flow" d="M210 26C176 36 166 66 138 78S92 98 98 128 58 170-10 176"/></svg>'
+  + REALM_SVG + '>'
   + '<ellipse class="see" cx="156" cy="108" rx="15" ry="8"/>'
   + '<path class="weg" d="M100 200c0-26 10-44 0-62s-30-34-42-56M100 138c22-12 50-8 72 8M58 82c20-12 56-16 80-4"/>'
   + '<g class="wald">'
@@ -821,7 +834,7 @@ const REALM = '<svg class="realm" viewBox="0 0 200 200" preserveAspectRatio="xMi
   + '<path class="huegel" d="M52 200c14-34 82-34 96 0z"/>'
   + '<path class="burgk" d="M66 196v-26h3.5v-4h3v4h2.5v-4h3v4h3.5v26zM82 196v-18h36v18zM118 196v-26h3.5v-4h3v4h2.5v-4h3v4h3.5v26zM92 178v-14h3v-4h3v4h4v-4h3v4h3v14z"/>'
   + '<g class="rose" transform="translate(178 22)"><circle r="12"/><path d="M0-11 2.6-2.6 11 0 2.6 2.6 0 11-2.6 2.6-11 0-2.6-2.6z"/><path class="n" d="M0-11 2.6-2.6H-2.6z"/></g>'
-  + '</svg>';
+  + '</svg></div>';
 const PAWN = '<svg viewBox="0 0 20 24" aria-hidden="true"><path d="M10 1.6a4.6 4.6 0 0 1 2.6 8.4c2.4 1.6 3.9 4.9 3.9 9.4H3.5c0-4.5 1.5-7.8 3.9-9.4A4.6 4.6 0 0 1 10 1.6z"/><rect x="2.2" y="19.4" width="15.6" height="3.4" rx="1.7"/></svg>';
 
 const view = (() => {
@@ -936,6 +949,9 @@ const view = (() => {
     buildTradeDialog(host);
     buildOfferDialog(host);
     setTempo(tempo, true);
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver(es => es.forEach(e => root.classList.toggle('away', !e.isIntersecting))).observe(board);
+    }
   }
   function setTempo(k, quiet) {
     tempo = k;
@@ -1174,7 +1190,7 @@ const view = (() => {
       return 0;
     }
     diceEl.classList.remove('roll', 'settle', 'pasch');
-    void diceEl.offsetWidth;
+    flush(diceEl);
     diceEl.classList.add('roll');
     const face = () => 1 + Math.floor(Math.random() * 6);
     const rollMs = Math.round(ROLL_MS * speed());
@@ -1182,7 +1198,7 @@ const view = (() => {
     at(rollMs, () => {
       showDice(st.dice);
       diceEl.classList.remove('roll');
-      void diceEl.offsetWidth;
+      flush(diceEl);
       diceEl.classList.add('settle');
       diceEl.classList.toggle('pasch', pasch);
     });
@@ -1190,9 +1206,12 @@ const view = (() => {
   }
 
   /* --- Felder auf dem Brett --- */
+  // Animation von vorn starten. Das Abfragen des Stils reicht dafür;
+  // anders als offsetWidth zwingt es den Browser nicht, die ganze Seite neu auszumessen
+  const flush = el => void getComputedStyle(el).animationName;
   function restart(el, cls) {
     el.classList.remove(cls);
-    void el.offsetWidth;
+    flush(el);
     el.classList.add(cls);
   }
   function paintCells(st, c, changed) {
@@ -1203,10 +1222,11 @@ const view = (() => {
       const ownedNow = o !== null && o >= 0;
       b.classList.toggle('owned', ownedNow);
       b.classList.toggle('mort', ownedNow && st.mort[f]);
-      if (ownedNow) b.style.setProperty('--oc', colorOf(o));
+      if (ownedNow && b.dataset.oc !== String(o)) { b.dataset.oc = String(o); b.style.setProperty('--oc', colorOf(o)); }
       // neuer Besitzer: Fähnchen wird gesteckt, Feld leuchtet in seiner Farbe auf
       if (fresh && ownedNow && lastOwner[f] !== o) restart(b, 'claim');
-      b.setAttribute('aria-label', ownedNow ? `${F.name} – ${c.nameOf(o) === 'Du' ? 'dein Feld' : c.nameOf(o)}` : F.name);
+      const label = ownedNow ? `${F.name} – ${c.nameOf(o) === 'Du' ? 'dein Feld' : c.nameOf(o)}` : F.name;
+      if (b.getAttribute('aria-label') !== label) b.setAttribute('aria-label', label);
       const l = st.level[f];
       const want = l >= MAX_LEVEL ? 'B' : String(l);
       if (bld.dataset.l !== want) {
@@ -1629,17 +1649,29 @@ const view = (() => {
   }
 
   /* --- Felder eines Spielers (eigene oder angetippter Spieler) --- */
+  let fieldsKey = '', worthEl = null;
   function renderFields(st, c) {
-    fieldsEl.innerHTML = '';
     let s = fieldsOf === null ? c.me : fieldsOf;
     if (typeof s !== 'number' || s < 0 || s >= st.n) s = st.turn;
     const who = c.nameOf(s);
+    const worthText = st.out[s] ? 'pleite' : fmt(worth(st, s));
+    // Alles, was die Karten zeigen: Spieler und seine Felder mit Gebäuden und Pfand.
+    // Ändert sich nur das Vermögen, wird nur diese eine Zahl erneuert.
+    const key = [s, who, st.out[s] ? 1 : 0, owned(st, s).map(f => `${f}.${st.level[f]}.${st.mort[f] ? 1 : 0}`).join(',')].join('|');
+    if (key === fieldsKey && worthEl && fieldsEl.contains(worthEl)) {
+      if (worthEl.textContent !== worthText) worthEl.textContent = worthText;
+      paintSel();
+      return;
+    }
+    fieldsKey = key;
+    fieldsEl.innerHTML = '';
     const head = make('div', 'hf-head');
     const h = make('h3');
     h.textContent = who === 'Du' ? 'Deine Felder' : `Felder von ${who}`;
     const w = make('span', 'hf-worth');
     w.append(text('Vermögen '), make('b'));
-    w.lastChild.textContent = st.out[s] ? 'pleite' : fmt(worth(st, s));
+    worthEl = w.lastChild;
+    worthEl.textContent = worthText;
     head.append(pawn(s), h, w);
     fieldsEl.appendChild(head);
     const rank = f => (FIELDS[f].t === 'town' ? 0 : FIELDS[f].t === 'route' ? 1 : 2);

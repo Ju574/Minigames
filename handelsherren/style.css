@@ -82,7 +82,9 @@
   background: radial-gradient(closest-side, rgba(88, 112, 62, .55), rgba(60, 80, 44, .25) 65%, transparent);
 }
 .vill .hs { position: absolute; display: block; }
-.vill .hs > svg, .vill .bw > svg { display: block; width: 100%; height: auto; overflow: visible; filter: drop-shadow(0 1px 1px rgba(0,0,0,.7)); }
+.vill .hs > svg, .vill .bw > svg.castle { display: block; width: 100%; height: auto; overflow: visible; }
+/* Schatten bei der Burg auf dem Rahmen, damit er die einzeln wehenden Fahnen mit einschließt */
+.vill .hs > svg, .vill .bw { filter: drop-shadow(0 1px 1px rgba(0,0,0,.7)); }
 .vill .bw { position: absolute; inset: auto 0 0 0; display: block; }
 .n1 .h0 { left: 20%; bottom: 0; width: 60%; }
 .n2 .h0 { left: 2%; bottom: 26%; width: 48%; }
@@ -115,8 +117,13 @@
 .castle .wn { fill: #ffcf70; }
 .castle .pole { fill: none; stroke: #3a2e26; stroke-width: .7; }
 .castle .bn, .castle .pn { fill: var(--oc, var(--accent-hi)); stroke: rgba(0,0,0,.35); stroke-width: .3; }
-.vill .castle .bn, .vill .castle .pn { transform-box: fill-box; transform-origin: 0 50%; animation: wave 2.6s ease-in-out infinite; }
-.vill .castle .pn { animation-duration: 2.1s; }
+/* Fahnen auf dem Brett: eigene kleine Bilder genau über der Burg; sie wehen, ohne dass die Burg neu gezeichnet wird */
+.vill .flg { position: absolute; display: block; height: auto; overflow: visible; animation: wave 2.6s ease-in-out infinite; }
+.vill .flg path { fill: var(--oc, var(--accent-hi)); stroke: rgba(0,0,0,.35); stroke-width: .3; }
+.vill .flg.bn { left: 48.75%; top: 1.4706%; width: 17.75%; transform-origin: 2.817% 50%; }
+.vill .flg.pn { top: 2.9412%; width: 7.75%; transform-origin: 6.452% 50%; animation-duration: 2.1s; }
+.vill .flg.fl-l { left: 14.75%; }
+.vill .flg.fl-r { left: 84.75%; }
 @keyframes wave { 0%, 100% { transform: none; } 30% { transform: skewY(-9deg) scaleX(.9); } 65% { transform: skewY(6deg) scaleX(.96); } }
 /* Rauch aus dem Schornstein */
 .smoke { position: absolute; left: 63%; top: -6%; width: 26%; aspect-ratio: 1; pointer-events: none; }
@@ -133,7 +140,7 @@
   100% { opacity: 0; transform: translate(70%, -240%) scale(1.9); }
 }
 /* Neubau: wächst aus dem Boden, Staub wirbelt auf, Feld leuchtet golden */
-.hs.build > svg, .bw.build > svg { transform-origin: 50% 100%; animation: rise calc(.75s * var(--spd, 1)) cubic-bezier(.3, 1.5, .5, 1) backwards; }
+.hs.build > svg, .bw.build { transform-origin: 50% 100%; animation: rise calc(.75s * var(--spd, 1)) cubic-bezier(.3, 1.5, .5, 1) backwards; }
 @keyframes rise { 0% { opacity: 0; transform: scale(.6, 0); } 30% { opacity: 1; } 100% { transform: none; } }
 .dust { position: absolute; left: -15%; right: -15%; bottom: -12%; height: 60%; pointer-events: none; }
 .dust b {
@@ -217,6 +224,9 @@
 }
 /* Landkarte des Reiches im Hintergrund */
 .mid > .realm { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .34; pointer-events: none; }
+.realm > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* nur die Strömung bewegt sich: eigene Ebene, damit nicht die ganze Brettmitte neu gezeichnet wird */
+.realm > .rl-flow { will-change: transform; }
 .realm .acker { fill: #4a4330; }
 .realm .furche { fill: none; stroke: #5d5439; stroke-width: 1.2; }
 .realm .berg { fill: #4a4b53; }
@@ -368,6 +378,7 @@
 .pawn svg { display: block; width: 100%; height: auto; fill: var(--pc); stroke: rgba(248,246,242,.9); stroke-width: 1.5; overflow: visible; }
 .tokens { position: absolute; inset: 4px; pointer-events: none; }
 .token {
+  will-change: transform; /* eigene Ebene: beim Ziehen wird das Brett darunter nicht neu gezeichnet */
   position: absolute; z-index: 3; width: clamp(13px, 3.5cqw, 30px);
   transform: translate(-50%, -60%); transition: left calc(.14s * var(--spd, 1)) linear, top calc(.14s * var(--spd, 1)) linear, opacity .6s, scale .6s;
 }
@@ -661,10 +672,14 @@ button.fcard { cursor: pointer; transition: border-color .15s, background-color 
   font: inherit; font-size: .84rem; text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
 }
 
+/* Brett nicht im Bild (z. B. am Handy nach unten gescrollt): Dauer-Animationen ruhen */
+.hh.away .smoke b, .hh.away .flg, .hh.away .realm .flow, .hh.away .clouds i, .hh.away .dice.can,
+.hh.away .token.turn .tk, .hh.away .token.turn .tk-sh { animation-play-state: paused; }
+
 @media (prefers-reduced-motion: reduce) {
   .offer-dlg[open], .offer-dlg[open] .od-head .pawn.big,
   .token.turn .tk, .token.turn .tk-sh, .dice.roll .die, .dice.settle .die, .letter.show, .letter.show::after, .deal.show, .float,
-  .float .coin, .ripple, .cell.claim, .cell.claim .flag, .hs.build > svg, .bw.build > svg, .dust b, .cell.buildfx, .smoke b, .vill .castle .bn, .vill .castle .pn,
+  .float .coin, .ripple, .cell.claim, .cell.claim .flag, .hs.build > svg, .bw.build, .dust b, .cell.buildfx, .smoke b, .vill .flg,
   .realm .flow, .clouds i, .dice.can, .cell.pulse, .cell.trail::before, .cell.mort::after, .turnline.swap, .turnline.swap .pawn,
   .log li.new, .pl.active, .pl.gain .pl-cash, .pl.loss .pl-cash { animation: none; }
   .ripple, .smoke, .clouds, .dust { display: none; }
