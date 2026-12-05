@@ -693,12 +693,23 @@ function cellRC(i) {
 const sideOf = i => (i % 8 === 0 ? 'corner' : i < 8 ? 'top' : i < 16 ? 'right' : i < 24 ? 'bottom' : 'left');
 const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
 const SLOTS = [[-0.27, -0.17], [0.27, -0.17], [-0.27, 0.2], [0.27, 0.2], [0, -0.17], [0, 0.2]];
+// Ecken: Figuren in die Ecken des Feldes, damit Name und Bild frei bleiben
+const CORNER_SLOTS = [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3], [0, -0.33], [0, 0.36]];
+// Randfelder sind tiefer als breit: Ecken und Ränder 1,35 Einheiten, die Mitte 7 Einheiten
+const RING = 1.35, TOTAL = 2 * RING + 7, GAP = 2;
+const trackMid = k => (k === 1 ? RING / 2 : k === 9 ? RING + 7 + RING / 2 : RING + k - 1.5);
+const trackSize = k => (k === 1 || k === 9 ? RING : 1);
+// Mitte einer Rasterspalte/-zeile als CSS-Länge, Lücken zwischen den Feldern mitgerechnet
+const trackPos = (k, d) => `calc((100% - ${8 * GAP}px) * ${((trackMid(k) + d * trackSize(k)) / TOTAL).toFixed(4)} + ${(k - 1) * GAP}px)`;
+const ROUTE_C = '#8a6a4a', WORK_C = '#6d7885';
+const fieldColor = f => (FIELDS[f].g ? GROUPS[FIELDS[f].g].color : FIELDS[f].t === 'route' ? ROUTE_C : WORK_C);
+const PAWN = '<svg viewBox="0 0 20 24" aria-hidden="true"><path d="M10 1.6a4.6 4.6 0 0 1 2.6 8.4c2.4 1.6 3.9 4.9 3.9 9.4H3.5c0-4.5 1.5-7.8 3.9-9.4A4.6 4.6 0 0 1 10 1.6z"/><rect x="2.2" y="19.4" width="15.6" height="3.4" rx="1.7"/></svg>';
 
 const view = (() => {
-  let ctx, root, board, roundEl, diceEl, letterEl, logEl, tokensEl, actions, info;
+  let ctx, root, board, turnEl, roundEl, diceEl, letterEl, dealEl, logEl, tokensEl, playersEl, actions, info, fieldsEl;
   const cells = [];
   let tokenEls = [], timers = [];
-  let current = null, prev = null, sel = -1;
+  let current = null, prev = null, sel = -1, fieldsOf = null;
   const T = { dlg: null, partner: -1, give: new Set(), get: new Set() };
 
   function make(tag, cls, html) {
@@ -717,26 +728,34 @@ const view = (() => {
   }
   const at = (ms, fn) => timers.push(setTimeout(fn, ms));
   function stopAnims() { timers.forEach(clearTimeout); timers = []; }
+  const colorOf = s => ctx.colors[s % ctx.colors.length];
+  function pawn(s) {
+    const e = make('span', 'pawn', PAWN);
+    e.style.setProperty('--pc', colorOf(s));
+    return e;
+  }
+  const text = t => document.createTextNode(t);
 
   function mount(host, c) {
     ctx = c;
     root = make('div', 'hh');
     board = make('div', 'board');
     FIELDS.forEach((F, i) => {
-      const side = sideOf(i);
-      const b = make('button', `cell t-${F.t} ${side}`);
+      const b = make('button', `cell t-${F.t} ${sideOf(i)}`);
       b.type = 'button';
       const [r, col] = cellRC(i);
       b.style.gridArea = `${r} / ${col}`;
       if (F.g) b.style.setProperty('--gc', GROUPS[F.g].color);
       // feste Texte aus dem Spiel selbst, keine Eingaben
-      b.innerHTML = `<i class="strip"></i><span class="ic">${F.icon || ''}</span><span class="nm">${F.hy}</span><span class="pr">${F.p || ''}</span><span class="bld"></span>`;
+      b.innerHTML = `<i class="strip"><span class="bld"></span></i><span class="ic">${F.icon || ''}</span><span class="nm">${F.hy}</span>`
+        + (F.p ? `<span class="pr">${F.p}<small> T</small></span>` : '') + '<i class="flag"></i>';
       b.setAttribute('aria-label', F.name);
-      b.addEventListener('click', () => { sel = i; paintSel(); renderInfo(); });
+      b.addEventListener('click', () => select(i));
       board.appendChild(b);
       cells.push({ b, bld: b.querySelector('.bld') });
     });
     const mid = make('div', 'mid');
+    turnEl = make('div', 'turnline');
     roundEl = make('div', 'round');
     diceEl = make('div', 'dice');
     [0, 1].forEach(() => {
@@ -746,57 +765,66 @@ const view = (() => {
     });
     letterEl = make('div', 'letter');
     letterEl.hidden = true;
+    dealEl = make('div', 'deal');
+    dealEl.hidden = true;
     logEl = make('ol', 'log');
-    mid.append(roundEl, diceEl, letterEl, logEl);
+    mid.append(turnEl, roundEl, diceEl, letterEl, dealEl, logEl);
     board.appendChild(mid);
     tokensEl = make('div', 'tokens');
     board.appendChild(tokensEl);
+
+    const side = make('div', 'hh-side');
+    playersEl = make('div', 'players');
     actions = make('div', 'hh-actions');
     info = make('div', 'hh-info');
-    root.append(board, actions, info);
+    fieldsEl = make('div', 'hh-fields');
+    side.append(playersEl, actions, info, fieldsEl);
+    root.append(board, side);
     host.appendChild(root);
     buildTradeDialog(host);
   }
 
   function reset() {
     stopAnims();
-    prev = null; current = null; sel = -1;
+    prev = null; current = null; sel = -1; fieldsOf = null;
     tokenEls.forEach(t => t.remove());
     tokenEls = [];
     if (T.dlg && T.dlg.open) T.dlg.close();
   }
 
-  /* --- Figuren --- */
-  function tokenXY(s, f) {
-    const [r, c] = cellRC(f);
-    const [dx, dy] = SLOTS[s % SLOTS.length];
-    return [((c - 0.5 + dx) / 9) * 100, ((r - 0.5 + dy) / 9) * 100];
+  function select(f) {
+    sel = f;
+    paintSel();
+    renderInfo();
   }
+
+  /* --- Figuren --- */
   function place(s, f) {
     const t = tokenEls[s];
     if (!t) return;
-    const [x, y] = tokenXY(s, f);
-    t.style.left = `${x}%`;
-    t.style.top = `${y}%`;
+    const [r, c] = cellRC(f);
+    const [dx, dy] = (f % 8 === 0 ? CORNER_SLOTS : SLOTS)[s % SLOTS.length];
+    t.style.left = trackPos(c, dx);
+    t.style.top = trackPos(r, dy);
   }
   function buildTokens(st) {
     tokenEls.forEach(t => t.remove());
     tokenEls = [];
     for (let s = 0; s < st.n; s++) {
-      const t = make('div', 'token');
-      t.style.setProperty('--pc', ctx.colors[s % ctx.colors.length]);
+      const t = make('div', 'token', PAWN);
+      t.style.setProperty('--pc', colorOf(s));
       tokensEl.appendChild(t);
       tokenEls.push(t);
       place(s, st.pos[s]);
     }
   }
-  function floatText(f, text, plus, delay) {
+  function floatText(f, label, plus, delay) {
     at(delay, () => {
       const [r, c] = cellRC(f);
       const e = make('span', `float ${plus ? 'plus' : 'minus'}`);
-      e.textContent = text;
-      e.style.left = `${((c - 0.5) / 9) * 100}%`;
-      e.style.top = `${((r - 0.5) / 9) * 100}%`;
+      e.textContent = label;
+      e.style.left = trackPos(c, 0);
+      e.style.top = trackPos(r, 0);
       tokensEl.appendChild(e);
       setTimeout(() => e.remove(), 1500);
     });
@@ -826,7 +854,7 @@ const view = (() => {
       at(t, () => { for (let s = 0; s < st.n; s++) place(s, st.pos[s]); });
     }
     // Geldbewegungen kurz am Feld zeigen
-    let pos = old ? old.pos.slice() : st.pos.slice();
+    const pos = old ? old.pos.slice() : st.pos.slice();
     evs.forEach(e => {
       if (e.k === 'move') pos[e.s] = e.to;
       if (e.k === 'jail') pos[e.s] = 8;
@@ -851,15 +879,16 @@ const view = (() => {
     }
   }
 
-  /* --- Felder --- */
-  function paintCells(st) {
+  /* --- Felder auf dem Brett --- */
+  function paintCells(st, c) {
     FIELDS.forEach((F, f) => {
       const { b, bld } = cells[f];
       const o = st.owner[f];
       const ownedNow = o !== null && o >= 0;
       b.classList.toggle('owned', ownedNow);
       b.classList.toggle('mort', ownedNow && st.mort[f]);
-      if (ownedNow) b.style.setProperty('--oc', ctx.colors[o % ctx.colors.length]);
+      if (ownedNow) b.style.setProperty('--oc', colorOf(o));
+      b.setAttribute('aria-label', ownedNow ? `${F.name} – ${c.nameOf(o) === 'Du' ? 'dein Feld' : c.nameOf(o)}` : F.name);
       const l = st.level[f];
       const want = l >= MAX_LEVEL ? 'B' : String(l);
       if (bld.dataset.l !== want) {
@@ -869,11 +898,85 @@ const view = (() => {
     });
     paintSel();
   }
-  function paintSel() { cells.forEach(({ b }, f) => b.classList.toggle('sel', f === sel)); }
+  function paintSel() {
+    cells.forEach(({ b }, f) => b.classList.toggle('sel', f === sel));
+    if (fieldsEl) fieldsEl.querySelectorAll('.fcard').forEach(e => e.classList.toggle('sel', Number(e.dataset.f) === sel));
+  }
 
-  /* --- Mitte: Runde, Würfel, Brief, Verlauf --- */
+  /* --- Karten für Felder und Taler (Handel, eigene Felder) --- */
+  function fieldCard(st, f, opts = {}) {
+    const F = FIELDS[f];
+    const el = make(opts.tag || 'span', 'fcard');
+    if (opts.tag === 'button') el.type = 'button';
+    el.dataset.f = String(f);
+    el.style.setProperty('--gc', fieldColor(f));
+    const top = make('span', 'fc-top');
+    const nm = make('b');
+    nm.textContent = F.name;
+    top.appendChild(nm);
+    const l = st.level[f];
+    if (F.t === 'town' && l > 0) {
+      const bl = make('span', 'fc-bld', l >= MAX_LEVEL ? '<i class="burg"></i>' : '<i></i>'.repeat(l));
+      bl.title = levelText(l);
+      top.appendChild(bl);
+    }
+    let kind = F.t === 'town' ? GROUPS[F.g].name : F.t === 'route' ? 'Handelsweg' : 'Betrieb';
+    if (opts.owner !== undefined) {
+      const all = F.t === 'town' ? GROUP_FIELDS[F.g].length : FIELDS.filter(x => x.t === F.t).length;
+      const have = F.t === 'town' ? GROUP_FIELDS[F.g].filter(x => st.owner[x] === opts.owner).length : countType(st, opts.owner, F.t);
+      kind += ` ${have}/${all}`;
+    }
+    const sub = make('small', 'fc-sub');
+    const k = make('span');
+    k.textContent = kind;
+    const val = make('span', 'fc-val');
+    val.textContent = st.mort[f] ? 'verpfändet' : fmt(F.p);
+    sub.append(k, val);
+    el.append(make('i', 'fc-band'), top, sub);
+    el.classList.toggle('mort', Boolean(st.mort[f]));
+    return el;
+  }
+  function cashCard(amt) {
+    const el = make('span', 'fcard cash');
+    const b = make('b');
+    b.textContent = fmt(amt);
+    el.append(make('i', 'coin'), b);
+    return el;
+  }
+  // Beide Seiten eines Handels nebeneinander: wer gibt welche Felder und Taler
+  function tradeCols(st, Tr, c, mini) {
+    const wrap = make('div', `tcols${mini ? ' mini' : ''}`);
+    const side = (seat, fields, cash) => {
+      const sec = make('section');
+      const h = make('h4');
+      h.append(pawn(seat), text(V(c.nameOf(seat), 'gibst', 'gibt')));
+      const list = make('div', 'tc-list');
+      fields.forEach(f => list.appendChild(fieldCard(st, f)));
+      if (cash > 0) list.appendChild(cashCard(cash));
+      if (!fields.length && !(cash > 0)) {
+        const e = make('span', 'tc-none');
+        e.textContent = 'nichts';
+        list.appendChild(e);
+      }
+      sec.append(h, list);
+      return sec;
+    };
+    wrap.append(side(Tr.from, Tr.give, Tr.gc), make('span', 'tc-swap', '⇄'), side(Tr.to, Tr.get, Tr.wc));
+    return wrap;
+  }
+
+  /* --- Mitte: wer ist dran, Runde, Würfel, Brief, Handel, Verlauf --- */
   function paintMid(st, c) {
+    const over = c.over || st.phase === 'over';
+    turnEl.innerHTML = '';
+    if (over) turnEl.textContent = 'Spiel vorbei';
+    else {
+      const s = st.phase === 'trade' ? st.trade.from : st.turn;
+      const who = c.nameOf(s);
+      turnEl.append(pawn(s), text(who === 'Du' ? 'Du bist am Zug' : `${who} ist am Zug`));
+    }
     roundEl.textContent = st.limit ? `Runde ${Math.min(st.round, st.limit)} von ${st.limit}` : `Runde ${st.round}`;
+
     const card = (st.ev || []).find(e => e.k === 'card');
     letterEl.hidden = !card;
     if (card) {
@@ -884,9 +987,18 @@ const view = (() => {
       p.textContent = CARDS[card.c].text;
       letterEl.append(h, p);
     }
+    const deal = (st.ev || []).find(e => e.k === 'accept');
+    dealEl.hidden = !deal;
+    if (deal) {
+      dealEl.innerHTML = '';
+      const h = make('b');
+      h.textContent = 'Handel abgeschlossen';
+      dealEl.append(h, tradeCols(st, deal.T, c, true));
+    }
+
     logEl.innerHTML = '';
-    logEl.classList.toggle('final', Boolean(c.over));
-    if (c.over) {
+    logEl.classList.toggle('final', over);
+    if (over) {
       // Endstand: Vermögen aller Spieler, Pleite ganz unten
       const order = Array.from({ length: st.n }, (_, s) => s)
         .sort((a, b) => (st.out[a] - st.out[b]) || worth(st, b) - worth(st, a));
@@ -895,54 +1007,107 @@ const view = (() => {
       logEl.appendChild(h);
       order.forEach(s => {
         const li = make('li');
-        const dot = make('i');
-        dot.style.setProperty('--pc', ctx.colors[s % ctx.colors.length]);
         const nm = make('span');
         nm.textContent = c.nameOf(s);
         const val = make('b');
         val.textContent = st.out[s] ? 'pleite' : fmt(worth(st, s));
-        li.append(dot, nm, val);
+        li.append(pawn(s), nm, val);
         logEl.appendChild(li);
       });
       return;
     }
-    st.hist.slice(-4).reverse().forEach(evs => {
-      const text = describeEvents(evs, c.nameOf);
-      if (!text) return;
+    st.hist.slice(-6).reverse().forEach(evs => {
+      const line = describeEvents(evs, c.nameOf);
+      if (!line) return;
       const li = make('li');
       const s = evs.find(e => e.s !== undefined);
-      if (s) { const dot = make('i'); dot.style.setProperty('--pc', ctx.colors[s.s % ctx.colors.length]); li.appendChild(dot); }
-      li.appendChild(document.createTextNode(text));
+      if (s) {
+        const dot = make('i');
+        dot.style.setProperty('--pc', colorOf(s.s));
+        li.appendChild(dot);
+      }
+      li.appendChild(text(line));
       logEl.appendChild(li);
     });
   }
 
-  /* --- Knöpfe unter dem Brett --- */
+  /* --- Spielerleiste: Farbe, Name, Bargeld, Lage --- */
+  function renderPlayers(st, c) {
+    playersEl.innerHTML = '';
+    const over = c.over || st.phase === 'over';
+    const active = st.phase === 'trade' ? st.trade.from : st.turn;
+    const viewing = fieldsOf === null ? c.me : fieldsOf;
+    for (let s = 0; s < st.n; s++) {
+      const b = make('button', 'pl');
+      b.type = 'button';
+      b.style.setProperty('--pc', colorOf(s));
+      b.classList.toggle('active', !over && s === active);
+      b.classList.toggle('out', Boolean(st.out[s]));
+      b.classList.toggle('viewing', s === viewing);
+      b.setAttribute('aria-pressed', String(s === viewing));
+      const name = c.nameOf(s);
+      const nm = make('b', 'pl-name');
+      nm.textContent = name;
+      const cash = make('span', 'pl-cash');
+      cash.textContent = st.out[s] ? 'pleite' : fmt(over ? worth(st, s) : st.cash[s]);
+      const tags = [];
+      if (!st.out[s]) {
+        const n = owned(st, s).length;
+        tags.push(over ? 'Vermögen' : n === 1 ? '1 Feld' : `${n} Felder`);
+      }
+      if (!over && s === active) tags.push('am Zug');
+      if (st.phase === 'trade' && st.trade.to === s) tags.push('prüft Angebot');
+      if (st.jail[s] >= 0) tags.push('im Kerker');
+      if (st.skip[s]) tags.push('setzt aus');
+      if (st.free[s] > 0) tags.push('Freibrief');
+      const sub = make('small', 'pl-sub');
+      sub.textContent = tags.join(' · ');
+      const line = make('span', 'pl-line');
+      line.append(cash, sub);
+      b.append(pawn(s), nm, line);
+      b.title = `${name === 'Du' ? 'Deine' : `${name}s`} Felder anzeigen`;
+      b.addEventListener('click', () => {
+        if (!current) return;
+        fieldsOf = s === current.c.me ? null : s;
+        renderPlayers(current.st, current.c);
+        renderFields(current.st, current.c);
+      });
+      playersEl.appendChild(b);
+    }
+  }
+
+  /* --- Knöpfe --- */
+  function note(label, seat) {
+    const p = make('p', 'note');
+    if (seat !== undefined) p.appendChild(pawn(seat));
+    p.appendChild(text(label));
+    actions.appendChild(p);
+  }
   function renderActions(st, c) {
     actions.innerHTML = '';
     if (c.over || st.phase === 'over') return;
     const s = st.turn;
-    if (!c.canMove) {
-      const p = make('p', 'note');
-      if (st.phase === 'trade' && st.trade && st.trade.from === c.me && ctx.nameOf) p.textContent = `Warte auf die Antwort von ${c.nameOf(st.trade.to)} …`;
-      else p.textContent = st.phase === 'trade' ? `${c.nameOf(st.trade.to)} prüft ein Angebot …` : `${c.nameOf(s)} ist am Zug.`;
-      actions.appendChild(p);
-      return;
-    }
     if (st.phase === 'trade') {
+      // Angebot für alle sichtbar, Knöpfe nur für den, der entscheidet
       const Tr = st.trade;
       const box = make('div', 'offer-box');
-      const h = make('b');
-      h.textContent = `${c.nameOf(Tr.from)} bietet dir einen Handel an:`;
-      const a = make('div');
-      a.textContent = `Du bekommst: ${tradeSide(Tr.give, Tr.gc)}`;
-      const b = make('div');
-      b.textContent = `Du gibst: ${tradeSide(Tr.get, Tr.wc)}`;
-      box.append(h, a, b);
-      actions.append(box, button('Annehmen', () => c.canMove && ctx.move({ t: 'accept' }), 'primary', !engine.valid(st, s, { t: 'accept' })),
-        button('Ablehnen', () => ctx.move({ t: 'decline' })));
+      const h = make('b', 'ob-head');
+      h.textContent = Tr.to === c.me ? `${c.nameOf(Tr.from)} bietet dir einen Handel an:`
+        : Tr.from === c.me ? `Dein Angebot an ${c.nameOf(Tr.to)}:`
+          : `${c.nameOf(Tr.from)} bietet ${c.nameOf(Tr.to)} einen Handel an:`;
+      box.append(h, tradeCols(st, Tr, c, false));
+      actions.appendChild(box);
+      if (c.canMove) {
+        const ok = engine.valid(st, s, { t: 'accept' });
+        actions.append(button('Annehmen', () => ctx.move({ t: 'accept' }), 'primary', !ok),
+          button('Ablehnen', () => ctx.move({ t: 'decline' })));
+        if (!ok) note('Annehmen geht nicht – das Angebot passt nicht mehr zum Stand.');
+      } else {
+        note(Tr.from === c.me ? `Warte auf die Antwort von ${c.nameOf(Tr.to)} …` : `${c.nameOf(Tr.to)} prüft das Angebot …`, Tr.to);
+      }
       return;
     }
+    if (!c.canMove) { note(`${c.nameOf(s)} ist am Zug …`, s); return; }
     const canTrade = st.offers < 3 && aliveSeats(st).length > 1 && FIELDS.some((_, f) => tradeable(st, f));
     if (st.phase === 'roll') {
       if (st.jail[s] >= 0) {
@@ -957,11 +1122,7 @@ const view = (() => {
       const F = FIELDS[st.pos[s]];
       actions.append(button(`Kaufen · ${fmt(F.p)}`, () => ctx.move({ t: 'buy' }), 'primary', st.cash[s] < F.p),
         button('Nicht kaufen', () => ctx.move({ t: 'pass' })));
-      if (st.cash[s] < F.p) {
-        const p = make('p', 'note');
-        p.textContent = 'Zu wenig Bargeld – tippe eines deiner Felder an, um es zu verpfänden, oder lass es.';
-        actions.appendChild(p);
-      }
+      if (st.cash[s] < F.p) note('Zu wenig Bargeld – tippe eines deiner Felder an, um es zu verpfänden, oder lass es.');
     } else if (st.phase === 'act') {
       actions.append(button('Zug beenden', () => ctx.move({ t: 'end' }), 'primary'));
       if (canTrade) actions.append(button('Handeln', () => openTrade()));
@@ -972,20 +1133,23 @@ const view = (() => {
   function renderInfo() {
     if (!current) return;
     const { st, c } = current;
-    const f = sel >= 0 ? sel : st.pos[st.turn];
+    const f = sel >= 0 ? sel : st.pos[st.phase === 'trade' ? st.trade.from : st.turn];
     const F = FIELDS[f];
     info.innerHTML = '';
+    info.style.setProperty('--gc', isProp(f) ? fieldColor(f) : 'var(--surface-2)');
     const head = make('div', 'fi-head');
-    const sw = make('i', 'fi-color');
-    if (F.g) sw.style.setProperty('--gc', GROUPS[F.g].color);
-    else sw.classList.add('plain');
     const tt = make('div');
     const h = make('h3');
     h.textContent = `${F.icon ? F.icon + ' ' : ''}${F.name}`;
     const sub = make('small');
-    sub.textContent = F.t === 'town' ? `Stadt · ${GROUPS[F.g].name} (${GROUP_FIELDS[F.g].length})` : F.t === 'route' ? 'Handelsweg' : F.t === 'work' ? 'Betrieb' : 'Sonderfeld';
+    sub.textContent = F.t === 'town' ? `Stadt · ${GROUPS[F.g].name} (${GROUP_FIELDS[F.g].length} Städte)` : F.t === 'route' ? 'Handelsweg' : F.t === 'work' ? 'Betrieb' : 'Sonderfeld';
     tt.append(h, sub);
-    head.append(sw, tt);
+    head.appendChild(tt);
+    if (F.p) {
+      const pr = make('span', 'fi-price');
+      pr.textContent = fmt(F.p);
+      head.appendChild(pr);
+    }
     info.appendChild(head);
 
     if (!isProp(f)) {
@@ -996,14 +1160,14 @@ const view = (() => {
     }
     const o = st.owner[f];
     const own = make('div', 'fi-owner');
-    if (o < 0) own.textContent = `Frei – kostet ${fmt(F.p)}`;
+    if (o < 0) own.textContent = `Frei – zu kaufen für ${fmt(F.p)}`;
     else {
-      const dot = make('i');
-      dot.style.setProperty('--pc', ctx.colors[o % ctx.colors.length]);
       const parts = [c.nameOf(o) === 'Du' ? 'Gehört dir' : `Gehört ${c.nameOf(o)}`];
       if (F.t === 'town' && st.level[f] > 0) parts.push(levelText(st.level[f]));
       if (st.mort[f]) parts.push('verpfändet – keine Miete');
-      own.append(dot, document.createTextNode(parts.join(' · ')));
+      own.append(pawn(o), text(parts.join(' · ')));
+      own.style.setProperty('--pc', colorOf(o));
+      own.classList.add('has');
     }
     info.appendChild(own);
 
@@ -1011,8 +1175,9 @@ const view = (() => {
     const rent = make('div', 'rent');
     const cellR = (label, val, now) => {
       const sp = make('span', now ? 'now' : '');
-      sp.append(document.createTextNode(label), make('b'));
-      sp.lastChild.textContent = String(val);
+      const b = make('b');
+      b.textContent = String(val);
+      sp.append(text(label), b);
       rent.appendChild(sp);
     };
     if (F.t === 'town') {
@@ -1065,14 +1230,48 @@ const view = (() => {
     if (btns.children.length) info.appendChild(btns);
   }
 
+  /* --- Felder eines Spielers (eigene oder angetippter Spieler) --- */
+  function renderFields(st, c) {
+    fieldsEl.innerHTML = '';
+    let s = fieldsOf === null ? c.me : fieldsOf;
+    if (typeof s !== 'number' || s < 0 || s >= st.n) s = st.turn;
+    const who = c.nameOf(s);
+    const head = make('div', 'hf-head');
+    const h = make('h3');
+    h.textContent = who === 'Du' ? 'Deine Felder' : `Felder von ${who}`;
+    const w = make('span', 'hf-worth');
+    w.append(text('Vermögen '), make('b'));
+    w.lastChild.textContent = st.out[s] ? 'pleite' : fmt(worth(st, s));
+    head.append(pawn(s), h, w);
+    fieldsEl.appendChild(head);
+    const rank = f => (FIELDS[f].t === 'town' ? 0 : FIELDS[f].t === 'route' ? 1 : 2);
+    const fs = owned(st, s).sort((a, b) => rank(a) - rank(b) || a - b);
+    if (!fs.length) {
+      const p = make('p', 'hf-empty');
+      p.textContent = st.out[s] ? 'Pleite – keine Felder mehr.' : 'Noch keine Felder.';
+      fieldsEl.appendChild(p);
+      return;
+    }
+    const grid = make('div', 'hf-grid');
+    fs.forEach(f => {
+      const card = fieldCard(st, f, { tag: 'button', owner: s });
+      card.classList.toggle('sel', f === sel);
+      card.addEventListener('click', () => select(f));
+      grid.appendChild(card);
+    });
+    fieldsEl.appendChild(grid);
+  }
+
   /* --- Handeln --- */
+  const num = el => Math.max(0, Math.round((parseInt(el.value, 10) || 0) / 10) * 10);
   function buildTradeDialog(host) {
     const d = make('dialog', 'dlg trade-dlg');
     d.innerHTML = `<form method="dialog"><h2>Handeln</h2><div class="tr-partners"></div>
       <div class="tr-cols"><section><h3>Du gibst</h3><div class="tr-fields give"></div>
-      <label class="tr-cash">+ Taler <input class="gc" type="number" min="0" step="10" inputmode="numeric" value="0"></label></section>
-      <section><h3>Du bekommst</h3><div class="tr-fields get"></div>
-      <label class="tr-cash">+ Taler <input class="wc" type="number" min="0" step="10" inputmode="numeric" value="0"></label></section></div>
+      <label class="tr-cash"><i class="coin"></i><span>Taler</span><input class="gc" type="number" min="0" step="10" inputmode="numeric" value="0"><small class="gc-max"></small></label></section>
+      <section><h3 class="get-h">Du bekommst</h3><div class="tr-fields get"></div>
+      <label class="tr-cash"><i class="coin"></i><span>Taler</span><input class="wc" type="number" min="0" step="10" inputmode="numeric" value="0"><small class="wc-max"></small></label></section></div>
+      <div class="tr-sum"></div>
       <p class="tr-msg"></p>
       <div class="row end"><button class="btn" value="cancel">Abbrechen</button><button class="btn primary tr-send" type="button">Anbieten</button></div></form>`;
     host.appendChild(d);
@@ -1080,20 +1279,15 @@ const view = (() => {
     T.partners = d.querySelector('.tr-partners');
     T.giveEl = d.querySelector('.tr-fields.give');
     T.getEl = d.querySelector('.tr-fields.get');
+    T.getH = d.querySelector('.get-h');
     T.gc = d.querySelector('.gc');
     T.wc = d.querySelector('.wc');
+    T.gcMax = d.querySelector('.gc-max');
+    T.wcMax = d.querySelector('.wc-max');
+    T.sum = d.querySelector('.tr-sum');
     T.msg = d.querySelector('.tr-msg');
     d.querySelector('.tr-send').addEventListener('click', sendOffer);
-  }
-  function chip(f, on, onClick) {
-    const b = make('button', `tr-chip${on ? ' on' : ''}`);
-    b.type = 'button';
-    const i = make('i');
-    if (FIELDS[f].g) i.style.setProperty('--gc', GROUPS[FIELDS[f].g].color);
-    else i.classList.add('plain');
-    b.append(i, document.createTextNode(`${FIELDS[f].name} · ${FIELDS[f].p}${current.st.mort[f] ? ' (verpf.)' : ''}`));
-    b.addEventListener('click', onClick);
-    return b;
+    [T.gc, T.wc].forEach(inp => inp.addEventListener('input', () => { T.msg.textContent = ''; paintSum(); }));
   }
   function paintTrade() {
     const { st, c } = current;
@@ -1102,9 +1296,12 @@ const view = (() => {
     aliveSeats(st).filter(o => o !== me).forEach(o => {
       const b = make('button', o === T.partner ? 'on' : '');
       b.type = 'button';
-      b.style.setProperty('--pc', ctx.colors[o % ctx.colors.length]);
-      const dot = make('i');
-      b.append(dot, document.createTextNode(`${c.nameOf(o)} · ${fmt(st.cash[o])}`));
+      b.style.setProperty('--pc', colorOf(o));
+      const nm = make('span');
+      nm.textContent = c.nameOf(o);
+      const cs = make('small');
+      cs.textContent = fmt(st.cash[o]);
+      b.append(pawn(o), nm, cs);
       b.addEventListener('click', () => { T.partner = o; T.get.clear(); T.wc.value = '0'; paintTrade(); });
       T.partners.appendChild(b);
     });
@@ -1112,13 +1309,35 @@ const view = (() => {
       el.innerHTML = '';
       const fs = owned(st, seat).filter(f => tradeable(st, f));
       if (!fs.length) { const p = make('span', 'tr-empty'); p.textContent = 'Keine handelbaren Felder.'; el.appendChild(p); return; }
-      fs.forEach(f => el.appendChild(chip(f, set.has(f), () => { if (set.has(f)) set.delete(f); else set.add(f); paintTrade(); })));
+      fs.forEach(f => {
+        const b = fieldCard(st, f, { tag: 'button' });
+        b.classList.add('pick');
+        b.classList.toggle('on', set.has(f));
+        b.setAttribute('aria-pressed', String(set.has(f)));
+        b.addEventListener('click', () => { if (set.has(f)) set.delete(f); else set.add(f); paintTrade(); });
+        el.appendChild(b);
+      });
     };
     list(T.giveEl, me, T.give);
     list(T.getEl, T.partner, T.get);
+    T.getH.textContent = `Du bekommst von ${c.nameOf(T.partner)}`;
     T.gc.max = String(st.cash[me]);
     T.wc.max = String(st.cash[T.partner] || 0);
+    T.gcMax.textContent = `du hast ${fmt(st.cash[me])}`;
+    T.wcMax.textContent = `${c.nameOf(T.partner)} hat ${fmt(st.cash[T.partner] || 0)}`;
     T.msg.textContent = '';
+    paintSum();
+  }
+  // Vorschau: so sieht das Angebot für den anderen aus
+  function paintSum() {
+    if (!current) return;
+    const { st, c } = current;
+    T.sum.innerHTML = '';
+    const Tr = { from: st.turn, to: T.partner, give: [...T.give], get: [...T.get], gc: num(T.gc), wc: num(T.wc) };
+    if (!Tr.give.length && !Tr.gc && !Tr.get.length && !Tr.wc) return;
+    const h = make('b');
+    h.textContent = 'Dein Angebot';
+    T.sum.append(h, tradeCols(st, Tr, c, true));
   }
   function openTrade(partner, field) {
     if (!current) return;
@@ -1136,7 +1355,6 @@ const view = (() => {
   }
   function sendOffer() {
     const { st } = current;
-    const num = el => Math.max(0, Math.round((parseInt(el.value, 10) || 0) / 10) * 10);
     const m = { t: 'offer', to: T.partner, give: [...T.give], get: [...T.get], gc: num(T.gc), wc: num(T.wc) };
     if (!m.give.length && !m.gc) { T.msg.textContent = 'Biete etwas an: ein Feld oder Taler.'; return; }
     if (!m.get.length && !m.wc) { T.msg.textContent = 'Wähle aus, was du dafür bekommen möchtest.'; return; }
@@ -1155,20 +1373,25 @@ const view = (() => {
     if (tokenEls.length !== st.n) buildTokens(st);
     if (T.dlg && T.dlg.open && (!c.canMove || st.phase === 'trade')) T.dlg.close();
     if (changed) {
+      // Am selben Gerät gespielt: nach jedem Wechsel wieder die Felder des Spielers am Zug zeigen
+      if (c.mode === 'local' && old && old.turn !== st.turn) fieldsOf = null;
       const mover = (st.ev || []).filter(e => e.k === 'move' || e.k === 'jail').pop();
       if (mover) sel = st.pos[mover.s];
       else if (!old) sel = -1;
       animate(old && old.n === st.n ? old : null, st);
       paintDice(st, (st.ev || []).some(e => e.k === 'roll'));
     }
+    const active = st.phase === 'trade' ? st.trade.from : st.turn;
     tokenEls.forEach((t, s) => {
-      t.classList.toggle('out', st.out[s]);
-      t.classList.toggle('turn', s === st.turn && !c.over && st.phase !== 'over');
+      t.classList.toggle('out', Boolean(st.out[s]));
+      t.classList.toggle('turn', s === active && !c.over && st.phase !== 'over');
     });
-    paintCells(st);
+    paintCells(st, c);
     paintMid(st, c);
+    renderPlayers(st, c);
     renderActions(st, c);
     renderInfo();
+    renderFields(st, c);
     if (T.dlg && T.dlg.open) paintTrade();
   }
 
@@ -1185,6 +1408,7 @@ GameShell.start({
   modes: ['ai', 'local', 'online'],
   fillAi: true,
   aiDelay: 650,
+  turnBar: false,
   settings: [{ id: 'dauer', label: 'Dauer', choices: [['15', '15 Runden'], ['30', '30 Runden'], ['0', 'Bis Pleite']], def: '15' }],
   playerInfo(st, seat) {
     return { out: st.out[seat], sub: st.out[seat] ? 'pleite' : fmt(st.cash[seat]) };
