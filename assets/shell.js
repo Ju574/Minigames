@@ -237,7 +237,7 @@ const GameShell = (() => {
         let who;
         if (canMove()) who = S.mode === 'local' ? `${S.players[seat].name}, du bist dran.` : 'Du bist dran.';
         else if (S.busy && S.mode === 'online' && seat === S.me) who = 'Zug wird übertragen …';
-        else who = `${nameOf(seat)} ist dran …`;
+        else who = (cfg.waitText && cfg.waitText(S.vis, nameOf(seat))) || `${nameOf(seat)} ist dran …`;
         const hint = canMove() && cfg.hint ? cfg.hint(S.vis, ctx) : '';
         text = [last, who, hint].filter(Boolean).join(' ');
         el.status.classList.toggle('mine', canMove());
@@ -288,6 +288,11 @@ const GameShell = (() => {
     function proceed() {
       const res = result();
       if (res) { finish(res); return; }
+      // Gegen den Computer: Wer ausgeschieden ist, muss nicht bis zum Ende zuschauen
+      if (S.mode === 'ai' && cfg.playerInfo && (cfg.playerInfo(S.state, S.me) || {}).out) {
+        finish({ winners: [], title: 'Ausgeschieden', lost: true, text: 'Du bist raus.' });
+        return;
+      }
       const p = S.players[S.state.turn];
       if (p && p.kind === 'ai' && isHost()) scheduleAi();
     }
@@ -312,12 +317,13 @@ const GameShell = (() => {
       const winners = res.winners || [];
       const iWon = S.mode !== 'local' && winners.includes(viewer());
       let title;
-      if (!winners.length) title = 'Unentschieden';
+      if (res.title) title = res.title;
+      else if (!winners.length) title = 'Unentschieden';
       else if (S.mode === 'local') title = `${winners.map(w => S.players[w].name).join(' & ')} gewinnt!`;
       else if (iWon) title = 'Gewonnen!';
       else title = `${winners.map(w => nameOf(w)).join(' & ')} gewinnt`;
       let text = res.text || '';
-      if (S.mode === 'ai' && winners.length) {
+      if (S.mode === 'ai' && (winners.length || res.lost)) {
         if (iWon) stats.wins++; else stats.losses++;
         st.set('stats', stats);
         text += ` Bilanz gegen den Computer: ${plural(stats.wins, 'Sieg', 'Siege')}, ${plural(stats.losses, 'Niederlage', 'Niederlagen')}.`;

@@ -12,6 +12,7 @@ https://ju574.github.io/Minigames/
 | Fünf in einer Reihe | `fuenf-in-einer-reihe/` | 15×15, gegen Computer (Leicht/Normal/Schwer), an einem Handy, online |
 | Ultimate Tic-Tac-Toe | `ultimate-tic-tac-toe/` | gegen Computer (Monte-Carlo-Suche, 3 Stufen), an einem Handy, online |
 | Sternhalma | `sternhalma/` | 2, 3, 4 oder 6 Spieler; gegen Computer, an einem Handy (Plätze wahlweise Computer), online (freie Plätze spielt der Computer) |
+| Schwimmen (31) | `schwimmen/` | 2–6 Spieler, gegen Computer (3 Stufen) oder online; nicht an einem Handy (verdeckte Karten) |
 
 ## Aufbau
 
@@ -25,12 +26,28 @@ https://ju574.github.io/Minigames/
 - `shell.js` / `shell.css` – Menü (Computer / an einem Handy / online), Spieleranzahl, Computerstärke,
   Namen, Online-Lobby mit Code und Link, Zugleiste, Statuszeile, Spielende, „Nochmal“/Revanche.
   Ein Spiel liefert nur `engine` (init, valid, apply, result, ai, optional mask) und `view` (mount, render).
+  Optional: `describe`, `hint`, `waitText` (Statuszeile), `playerInfo` (Zusatz in der Zugleiste).
   Mit `fillAi: true` darf online mit weniger Leuten gestartet werden (freie Plätze spielt der Computer des
   Gastgebers) und an einem Handy kann jeder Platz auf „Computer“ gestellt werden.
 - `online.js` – Online-Raum: Der Gastgeber führt das Spiel, Gäste schicken Züge, der Gastgeber verteilt
   den Stand (alle 4 s wiederholt, verlorene Nachrichten heilen so). Verlässt bei 3+ Spielern jemand
   das Spiel, übernimmt der Computer den Platz. Kanalname `mg-<spiel>-<code>`.
+- Verdeckte Infos (`engine.mask`, z. B. Handkarten): Alle Nachrichten erreichen jeden im Kanal. Deshalb erzeugt jeder
+  Browser ein Schlüsselpaar (ECDH P-256, WebCrypto); die Verbindungs-ID ist der Fingerabdruck des öffentlichen Schlüssels.
+  Der Gastgeber schickt jedem Platz seinen Stand AES-GCM-verschlüsselt, Gäste schicken ihre Züge ebenso verschlüsselt
+  (beweist, von welchem Platz der Zug kommt). Runde/Nummer/Platz sind mitgeprüft, alte Nachrichten lassen sich nicht
+  wieder einspielen. Grenze: Der Gastgeber führt das Spiel und kennt technisch alle Karten.
 - Schiffe versenken nutzt dieses Gerüst (noch) nicht, sondern seinen eigenen Code.
+
+### Schwimmen – Regeln im Spiel
+
+- 32 Karten (7 bis Ass), Ass 11, Bilder/10 je 10. Wert = beste Summe einer Farbe, Drilling 30½, drei Asse = Feuer (33).
+- Zug: eine Karte tauschen, alle drei tauschen, schieben (schieben alle hintereinander → neue Tischkarten) oder klopfen
+  (danach hat jeder andere noch einen Zug). 31 oder Feuer beenden die Runde sofort; bei Feuer verlieren alle anderen.
+- Niedrigster Wert verliert ein Leben (Gleichstand: alle). 3 Leben, dann „schwimmt“ man, danach raus. Neuer Geber teilt aus.
+- Computer sieht nur eigene Karten und den Tisch. *Leicht* tauscht zufällig, *Normal* klopft ab 28, *Schwer* ab 24.
+  Viel Glück im Spiel – Schwer gewinnt gegen Normal nur knapp öfter.
+- Gegen den Computer: Wer ausscheidet, sieht direkt das Ergebnis („Ausgeschieden“).
 
 ### Sternhalma – Regeln im Spiel
 
