@@ -9,6 +9,7 @@ https://ju574.github.io/Minigames/
 | Spiel | Ordner | Stand |
 | --- | --- | --- |
 | Schiffe versenken | `schiffe-versenken/` | gegen Computer (Leicht / Normal / Schwer), zu zweit an einem Handy, online; Power-ups |
+| Fünf in einer Reihe | `fuenf-in-einer-reihe/` | 15×15, gegen Computer (Leicht/Normal/Schwer), an einem Handy, online |
 
 ## Aufbau
 
@@ -16,6 +17,16 @@ https://ju574.github.io/Minigames/
 - `assets/base.css` – gemeinsames Design (dunkel, Anthrazit, Weinrot-Akzent)
 - `assets/icon.svg` – Favicon
 - Jedes Spiel in einem eigenen Ordner mit eigener `index.html`
+
+## Gemeinsames Gerüst für neue Spiele (`assets/`)
+
+- `shell.js` / `shell.css` – Menü (Computer / an einem Handy / online), Spieleranzahl, Computerstärke,
+  Namen, Online-Lobby mit Code und Link, Zugleiste, Statuszeile, Spielende, „Nochmal“/Revanche.
+  Ein Spiel liefert nur `engine` (init, valid, apply, result, ai, optional mask) und `view` (mount, render).
+- `online.js` – Online-Raum: Der Gastgeber führt das Spiel, Gäste schicken Züge, der Gastgeber verteilt
+  den Stand (alle 4 s wiederholt, verlorene Nachrichten heilen so). Verlässt bei 3+ Spielern jemand
+  das Spiel, übernimmt der Computer den Platz. Kanalname `mg-<spiel>-<code>`.
+- Schiffe versenken nutzt dieses Gerüst (noch) nicht, sondern seinen eigenen Code.
 
 ## Hinweise für die Weiterarbeit
 

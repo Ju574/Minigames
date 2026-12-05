@@ -1,0 +1,25 @@
+/* Fünf in einer Reihe – Brett */
+.goban-wrap { max-width: 580px; margin: 0 auto; }
+.goban { display: block; width: 100%; height: auto; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.goban .board-bg {
+  fill: #23272d;
+  stroke: #3a3f47;
+  stroke-width: 2;
+  filter: drop-shadow(0 10px 18px rgba(0,0,0,.45));
+}
+.goban .grid line { stroke: rgba(200, 225, 235, .16); stroke-width: 1.6; }
+.goban .star { fill: rgba(200, 225, 235, .35); }
+.goban.active { cursor: pointer; }
+.goban .stone { filter: drop-shadow(0 3px 3px rgba(0,0,0,.55)); }
+.goban .stone.drop { animation: stoneDrop .32s cubic-bezier(.3,1.5,.5,1); transform-box: fill-box; transform-origin: center; }
+@keyframes stoneDrop { from { transform: scale(1.5); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.goban .ghost { opacity: .35; pointer-events: none; }
+.goban .ghost.sure { opacity: .7; stroke: #fff; stroke-width: 2; }
+.goban .last { fill: none; stroke: #f2efe9; stroke-width: 2.5; pointer-events: none; }
+.goban .winline {
+  stroke-width: 9; stroke-linecap: round; opacity: .85; pointer-events: none;
+  stroke-dasharray: 1200; stroke-dashoffset: 1200; animation: drawLine .7s ease-out forwards;
+  filter: drop-shadow(0 0 6px rgba(255,255,255,.4));
+}
+@keyframes drawLine { to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) { .goban .winline { animation: none; stroke-dashoffset: 0; } .goban .stone.drop { animation: none; } }
