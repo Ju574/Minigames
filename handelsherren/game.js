@@ -14,7 +14,8 @@ const PASS_BONUS = 150;
 const BAIL = 50;
 const MAX_LEVEL = 4;               // 1–3 Häuser, 4 = Burg
 const RENT_MULT = [1, 2, 5, 14, 30, 45];   // einzeln, ganze Gruppe, 1–3 Häuser, Burg
-const STEP_MS = 120;               // Dauer eines Feldschritts in der Animation
+const STEP_MS = 140;               // Dauer eines Feldschritts in der Animation
+const ROLL_MS = 520;               // so lange rollen die Würfel, bevor die Figur losläuft
 const N_FIELDS = 32;
 
 const GROUPS = {
@@ -92,7 +93,13 @@ const CARDS = [
 ];
 
 /* ---------- Hilfen ---------- */
-function rnd(n) { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; }
+// Echter Zufall aus dem Browser (crypto); Werte oberhalb des letzten vollen Blocks werden verworfen,
+// damit jede Zahl exakt gleich wahrscheinlich ist
+function rnd(n) {
+  const a = new Uint32Array(1), lim = 2 ** 32 - (2 ** 32 % n);
+  do crypto.getRandomValues(a); while (a[0] >= lim);
+  return a[0] % n;
+}
 const die = () => 1 + rnd(6);
 function shuffled(n) {
   const a = Array.from({ length: n }, (_, i) => i);
@@ -433,9 +440,11 @@ const engine = {
     // Erst warten, bis die Figur gezogen ist und der Brief gelesen werden konnte
     let wait = 0;
     (st.ev || []).forEach(e => {
-      if (e.k === 'move') wait += Math.min(Math.abs(e.steps), 14) * STEP_MS + 150;
+      if (e.k === 'roll') wait += ROLL_MS;
+      if (e.k === 'move') wait += Math.min(Math.abs(e.steps), 14) * STEP_MS + 180;
       if (e.k === 'card') wait += 1500;
-      if (e.k === 'jail' || e.k === 'offer' || e.k === 'accept') wait += 500;
+      if (e.k === 'jail') wait += 700;
+      if (e.k === 'offer' || e.k === 'accept') wait += 500;
     });
     wait = Math.min(wait, 4000);
     return wait ? new Promise(res => setTimeout(() => res(m), wait)) : m;
@@ -710,6 +719,8 @@ const view = (() => {
   const cells = [];
   let tokenEls = [], timers = [];
   let current = null, prev = null, sel = -1, fieldsOf = null;
+  let lastOwner = null, lastLevel = null, lastActive = -1;
+  let plEls = [], shownCash = [], cashRun = [];
   const T = { dlg: null, partner: -1, give: new Set(), get: new Set() };
 
   function make(tag, cls, html) {
@@ -727,7 +738,12 @@ const view = (() => {
     return b;
   }
   const at = (ms, fn) => timers.push(setTimeout(fn, ms));
-  function stopAnims() { timers.forEach(clearTimeout); timers = []; }
+  function stopAnims() {
+    timers.forEach(clearTimeout);
+    timers = [];
+    cashRun = [];
+    tokenEls.forEach(t => t.classList.remove('moving', 'fly'));
+  }
   const colorOf = s => ctx.colors[s % ctx.colors.length];
   function pawn(s) {
     const e = make('span', 'pawn', PAWN);
@@ -787,6 +803,10 @@ const view = (() => {
   function reset() {
     stopAnims();
     prev = null; current = null; sel = -1; fieldsOf = null;
+    lastOwner = null; lastLevel = null; lastActive = -1;
+    plEls = []; shownCash = [];
+    if (playersEl) playersEl.innerHTML = '';
+    if (actions) actions.classList.remove('wait');
     tokenEls.forEach(t => t.remove());
     tokenEls = [];
     if (T.dlg && T.dlg.open) T.dlg.close();
@@ -811,45 +831,85 @@ const view = (() => {
     tokenEls.forEach(t => t.remove());
     tokenEls = [];
     for (let s = 0; s < st.n; s++) {
-      const t = make('div', 'token', PAWN);
+      const t = make('div', 'token', `<i class="tk-sh"></i><span class="tk">${PAWN}</span>`);
       t.style.setProperty('--pc', colorOf(s));
       tokensEl.appendChild(t);
       tokenEls.push(t);
       place(s, st.pos[s]);
     }
   }
+  // Ein Sprung pro Feld; beim Ankommen staucht die Figur kurz zusammen, der Schatten bleibt am Boden
+  function hop(s, ms, high, land) {
+    const t = tokenEls[s];
+    const tk = t && t.querySelector('.tk'), sh = t && t.querySelector('.tk-sh');
+    if (!tk || !tk.animate) return;
+    const up = high ? -130 : -50;
+    const tilt = s % 2 ? 7 : -7;
+    tk.animate(land
+      ? [{ transform: 'none' }, { transform: `translateY(${up}%) rotate(${tilt}deg)`, offset: 0.4 },
+        { transform: 'translateY(0) scale(1.2, .78)', offset: 0.72 }, { transform: 'translateY(-8%) scale(.95, 1.06)', offset: 0.87 }, { transform: 'none' }]
+      : [{ transform: 'none' }, { transform: `translateY(${up}%) rotate(${tilt}deg)`, offset: 0.45 },
+        { transform: 'translateY(0) scale(1.08, .9)', offset: 0.85 }, { transform: 'none' }],
+    { duration: land ? ms * 2.2 : ms, easing: 'ease-out' });
+    if (sh) sh.animate([{ transform: 'none', opacity: 1 }, { transform: 'scale(.5)', opacity: 0.35, offset: 0.42 }, { transform: 'none', opacity: 1 }],
+      { duration: land ? ms * 2.2 : ms, easing: 'ease-out' });
+  }
+  // Ring in Spielerfarbe, wo eine Figur landet
+  function ripple(s, f, delay) {
+    at(delay, () => {
+      const [r, c] = cellRC(f);
+      const e = make('span', 'ripple');
+      e.style.left = trackPos(c, 0);
+      e.style.top = trackPos(r, 0);
+      e.style.setProperty('--pc', colorOf(s));
+      tokensEl.appendChild(e);
+      setTimeout(() => e.remove(), 900);
+    });
+  }
   function floatText(f, label, plus, delay) {
     at(delay, () => {
       const [r, c] = cellRC(f);
       const e = make('span', `float ${plus ? 'plus' : 'minus'}`);
-      e.textContent = label;
+      e.append(make('i', 'coin'), text(label));
       e.style.left = trackPos(c, 0);
       e.style.top = trackPos(r, 0);
       tokensEl.appendChild(e);
-      setTimeout(() => e.remove(), 1500);
+      setTimeout(() => e.remove(), 1700);
     });
   }
-  // Züge der letzten Aktion Feld für Feld nachziehen
-  function animate(old, st) {
-    stopAnims();
-    tokensEl.querySelectorAll('.float').forEach(e => e.remove());
+  // Züge der letzten Aktion Feld für Feld nachziehen; gibt zurück, wann alles angekommen ist
+  function animate(old, st, start) {
+    tokensEl.querySelectorAll('.float, .ripple').forEach(e => e.remove());
     const evs = st.ev || [];
+    const smooth = Boolean(old) && !ctx.reduced;
     const movers = new Set(evs.filter(e => e.k === 'move' || e.k === 'jail').map(e => e.s));
-    for (let s = 0; s < st.n; s++) if (!movers.has(s) || !old || ctx.reduced) place(s, st.pos[s]);
-    let t = 0;
-    if (old && !ctx.reduced) {
+    for (let s = 0; s < st.n; s++) if (!movers.has(s) || !smooth) place(s, st.pos[s]);
+    let t = smooth ? start : 0;
+    if (smooth) {
       evs.forEach(e => {
-        if (e.k === 'jail') { at(t, () => place(e.s, 8)); t += 300; return; }
+        const tok = tokenEls[e.s];
+        if (e.k === 'jail') {
+          // in hohem Bogen in den Kerker
+          at(t, () => { if (tok) tok.classList.add('fly'); place(e.s, 8); hop(e.s, 260, true, true); });
+          at(t + 620, () => tok && tok.classList.remove('fly'));
+          ripple(e.s, 8, t + 520);
+          t += 700;
+          return;
+        }
         if (e.k !== 'move') return;
         const dir = e.steps < 0 ? -1 : 1;
+        const n = Math.abs(e.steps);
         let f = e.from;
-        for (let k = 0; k < Math.abs(e.steps); k++) {
+        at(t, () => tok && tok.classList.add('moving'));
+        for (let k = 0; k < n; k++) {
           f = (f + dir + N_FIELDS) % N_FIELDS;
-          const ff = f;
-          at(t, () => place(e.s, ff));
+          const ff = f, last = k === n - 1;
+          at(t, () => { place(e.s, ff); hop(e.s, STEP_MS, false, last); });
           t += STEP_MS;
         }
-        t += 150;
+        ripple(e.s, e.to, t);
+        t += 180;
+        at(t + 120, () => tok && tok.classList.remove('moving'));
       });
       at(t, () => { for (let s = 0; s < st.n; s++) place(s, st.pos[s]); });
     }
@@ -860,27 +920,52 @@ const view = (() => {
       if (e.k === 'jail') pos[e.s] = 8;
       if (e.k === 'start') floatText(pos[e.s], `+${e.amt}`, true, t);
       if (e.k === 'rent' || e.k === 'tax') floatText(pos[e.s], `−${e.amt}`, false, t);
-      if (e.k === 'buy') floatText(e.f, `−${e.amt}`, false, 0);
+      if (e.k === 'buy') floatText(e.f, `−${e.amt}`, false, t);
     });
     return t;
   }
 
   /* --- Würfel --- */
-  function paintDice(st, roll) {
+  function showDice(vals) {
     [...diceEl.children].forEach((d, k) => {
-      const v = st.dice[k];
+      const v = vals[k];
       d.classList.toggle('blank', !v);
       [...d.children].forEach((p, i) => p.classList.toggle('on', Boolean(v) && PIPS[v].includes(i)));
     });
-    if (roll && !ctx.reduced) {
+  }
+  // Beim Wurf kullern die Würfel kurz mit wechselnden Augen (nur Anzeige),
+  // dann liegt das echte Ergebnis aus der Spiellogik da
+  function paintDice(st, roll) {
+    const pasch = Boolean(st.dice[0]) && st.dice[0] === st.dice[1];
+    if (!roll || ctx.reduced) {
+      showDice(st.dice);
+      diceEl.classList.remove('roll');
+      diceEl.classList.toggle('pasch', pasch && roll);
+      return 0;
+    }
+    diceEl.classList.remove('roll', 'settle', 'pasch');
+    void diceEl.offsetWidth;
+    diceEl.classList.add('roll');
+    const face = () => 1 + Math.floor(Math.random() * 6);
+    for (let k = 0; k < ROLL_MS - 60; k += 70) at(k, () => showDice([face(), face()]));
+    at(ROLL_MS, () => {
+      showDice(st.dice);
       diceEl.classList.remove('roll');
       void diceEl.offsetWidth;
-      diceEl.classList.add('roll');
-    }
+      diceEl.classList.add('settle');
+      diceEl.classList.toggle('pasch', pasch);
+    });
+    return ROLL_MS;
   }
 
   /* --- Felder auf dem Brett --- */
-  function paintCells(st, c) {
+  function restart(el, cls) {
+    el.classList.remove(cls);
+    void el.offsetWidth;
+    el.classList.add(cls);
+  }
+  function paintCells(st, c, changed) {
+    const fresh = changed && lastOwner && !ctx.reduced;
     FIELDS.forEach((F, f) => {
       const { b, bld } = cells[f];
       const o = st.owner[f];
@@ -888,14 +973,20 @@ const view = (() => {
       b.classList.toggle('owned', ownedNow);
       b.classList.toggle('mort', ownedNow && st.mort[f]);
       if (ownedNow) b.style.setProperty('--oc', colorOf(o));
+      // neuer Besitzer: Fähnchen wird gesteckt, Feld leuchtet in seiner Farbe auf
+      if (fresh && ownedNow && lastOwner[f] !== o) restart(b, 'claim');
       b.setAttribute('aria-label', ownedNow ? `${F.name} – ${c.nameOf(o) === 'Du' ? 'dein Feld' : c.nameOf(o)}` : F.name);
       const l = st.level[f];
       const want = l >= MAX_LEVEL ? 'B' : String(l);
       if (bld.dataset.l !== want) {
         bld.dataset.l = want;
         bld.innerHTML = l >= MAX_LEVEL ? '<i class="burg"></i>' : '<i></i>'.repeat(l);
+        // neues Haus bzw. die Burg fällt von oben auf den Streifen
+        if (fresh && l > lastLevel[f] && bld.lastElementChild) bld.lastElementChild.classList.add('pop');
       }
     });
+    lastOwner = st.owner.slice();
+    lastLevel = st.level.slice();
     paintSel();
   }
   function paintSel() {
@@ -966,15 +1057,20 @@ const view = (() => {
   }
 
   /* --- Mitte: wer ist dran, Runde, Würfel, Brief, Handel, Verlauf --- */
-  function paintMid(st, c) {
+  function paintMid(st, c, changed, delay) {
     const over = c.over || st.phase === 'over';
+    const active = over ? -2 : st.phase === 'trade' ? st.trade.from : st.turn;
     turnEl.innerHTML = '';
     if (over) turnEl.textContent = 'Spiel vorbei';
     else {
-      const s = st.phase === 'trade' ? st.trade.from : st.turn;
-      const who = c.nameOf(s);
-      turnEl.append(pawn(s), text(who === 'Du' ? 'Du bist am Zug' : `${who} ist am Zug`));
+      const who = c.nameOf(active);
+      turnEl.append(pawn(active), text(who === 'Du' ? 'Du bist am Zug' : `${who} ist am Zug`));
     }
+    if (active !== lastActive && lastActive !== -1 && !ctx.reduced) {
+      turnEl.style.animationDelay = `${delay}ms`;
+      restart(turnEl, 'swap');
+    }
+    lastActive = active;
     roundEl.textContent = st.limit ? `Runde ${Math.min(st.round, st.limit)} von ${st.limit}` : `Runde ${st.round}`;
 
     const card = (st.ev || []).find(e => e.k === 'card');
@@ -986,6 +1082,8 @@ const view = (() => {
       const p = make('span');
       p.textContent = CARDS[card.c].text;
       letterEl.append(h, p);
+      // der Brief entfaltet sich, sobald die Figur angekommen ist
+      if (changed && !ctx.reduced) { letterEl.style.animationDelay = `${delay}ms`; restart(letterEl, 'show'); }
     }
     const deal = (st.ev || []).find(e => e.k === 'accept');
     dealEl.hidden = !deal;
@@ -994,6 +1092,7 @@ const view = (() => {
       const h = make('b');
       h.textContent = 'Handel abgeschlossen';
       dealEl.append(h, tradeCols(st, deal.T, c, true));
+      if (changed && !ctx.reduced) restart(dealEl, 'show');
     }
 
     logEl.innerHTML = '';
@@ -1020,6 +1119,11 @@ const view = (() => {
       const line = describeEvents(evs, c.nameOf);
       if (!line) return;
       const li = make('li');
+      // neueste Zeile gleitet herein, wenn die Figur steht
+      if (changed && !logEl.children.length && evs === st.hist[st.hist.length - 1] && !ctx.reduced) {
+        li.className = 'new';
+        li.style.animationDelay = `${delay}ms`;
+      }
       const s = evs.find(e => e.s !== undefined);
       if (s) {
         const dot = make('i');
@@ -1032,24 +1136,84 @@ const view = (() => {
   }
 
   /* --- Spielerleiste: Farbe, Name, Bargeld, Lage --- */
-  function renderPlayers(st, c) {
+  function buildPlayers(st) {
     playersEl.innerHTML = '';
-    const over = c.over || st.phase === 'over';
-    const active = st.phase === 'trade' ? st.trade.from : st.turn;
-    const viewing = fieldsOf === null ? c.me : fieldsOf;
+    plEls = [];
+    shownCash = [];
     for (let s = 0; s < st.n; s++) {
       const b = make('button', 'pl');
       b.type = 'button';
       b.style.setProperty('--pc', colorOf(s));
-      b.classList.toggle('active', !over && s === active);
-      b.classList.toggle('out', Boolean(st.out[s]));
-      b.classList.toggle('viewing', s === viewing);
-      b.setAttribute('aria-pressed', String(s === viewing));
-      const name = c.nameOf(s);
       const nm = make('b', 'pl-name');
-      nm.textContent = name;
       const cash = make('span', 'pl-cash');
-      cash.textContent = st.out[s] ? 'pleite' : fmt(over ? worth(st, s) : st.cash[s]);
+      const sub = make('small', 'pl-sub');
+      const line = make('span', 'pl-line');
+      line.append(cash, sub);
+      b.append(pawn(s), nm, line);
+      b.addEventListener('click', () => {
+        if (!current) return;
+        fieldsOf = s === current.c.me ? null : s;
+        renderPlayers(current.st, current.c, 0);
+        renderFields(current.st, current.c);
+      });
+      playersEl.appendChild(b);
+      plEls.push({ b, nm, cash, sub });
+    }
+  }
+  // Bargeld zählt sichtbar auf den neuen Betrag, sobald die Figur angekommen ist
+  function countCash(s, to, delay) {
+    const P = plEls[s];
+    const from = shownCash[s];
+    if (typeof from !== 'number' || from === to || ctx.reduced) {
+      cashRun[s] = null;
+      shownCash[s] = to;
+      P.cash.textContent = fmt(to);
+      return;
+    }
+    if (cashRun[s] && cashRun[s].to === to) return;
+    const run = { to };
+    cashRun[s] = run;
+    P.cash.textContent = fmt(from);
+    at(delay, () => {
+      if (cashRun[s] !== run) return;
+      restart(P.b, to > from ? 'gain' : 'loss');
+      P.b.classList.remove(to > from ? 'loss' : 'gain');
+      const t0 = performance.now();
+      const step = now => {
+        if (cashRun[s] !== run) return;
+        const k = Math.min(1, (now - t0) / 700);
+        const v = Math.round(from + (to - from) * (1 - (1 - k) ** 3));
+        shownCash[s] = v;
+        P.cash.textContent = fmt(v);
+        if (k < 1) requestAnimationFrame(step);
+        else { shownCash[s] = to; cashRun[s] = null; }
+      };
+      requestAnimationFrame(step);
+    });
+    // falls der Browser die Seite gerade nicht zeichnet (Hintergrund): Endwert trotzdem setzen
+    at(delay + 900, () => {
+      if (cashRun[s] !== run) return;
+      cashRun[s] = null;
+      shownCash[s] = to;
+      P.cash.textContent = fmt(to);
+    });
+  }
+  function renderPlayers(st, c, delay) {
+    if (plEls.length !== st.n) buildPlayers(st);
+    const over = c.over || st.phase === 'over';
+    const active = st.phase === 'trade' ? st.trade.from : st.turn;
+    const viewing = fieldsOf === null ? c.me : fieldsOf;
+    for (let s = 0; s < st.n; s++) {
+      const P = plEls[s];
+      P.b.classList.toggle('active', !over && s === active);
+      P.b.classList.toggle('out', Boolean(st.out[s]));
+      P.b.classList.toggle('viewing', s === viewing);
+      P.b.setAttribute('aria-pressed', String(s === viewing));
+      const name = c.nameOf(s);
+      P.nm.textContent = name;
+      P.b.title = `${name === 'Du' ? 'Deine' : `${name}s`} Felder anzeigen`;
+      if (st.out[s]) { cashRun[s] = null; shownCash[s] = null; P.cash.textContent = 'pleite'; }
+      else countCash(s, over ? worth(st, s) : st.cash[s], delay);
       const tags = [];
       if (!st.out[s]) {
         const n = owned(st, s).length;
@@ -1060,19 +1224,7 @@ const view = (() => {
       if (st.jail[s] >= 0) tags.push('im Kerker');
       if (st.skip[s]) tags.push('setzt aus');
       if (st.free[s] > 0) tags.push('Freibrief');
-      const sub = make('small', 'pl-sub');
-      sub.textContent = tags.join(' · ');
-      const line = make('span', 'pl-line');
-      line.append(cash, sub);
-      b.append(pawn(s), nm, line);
-      b.title = `${name === 'Du' ? 'Deine' : `${name}s`} Felder anzeigen`;
-      b.addEventListener('click', () => {
-        if (!current) return;
-        fieldsOf = s === current.c.me ? null : s;
-        renderPlayers(current.st, current.c);
-        renderFields(current.st, current.c);
-      });
-      playersEl.appendChild(b);
+      P.sub.textContent = tags.join(' · ');
     }
   }
 
@@ -1372,23 +1524,29 @@ const view = (() => {
     current = { st, c };
     if (tokenEls.length !== st.n) buildTokens(st);
     if (T.dlg && T.dlg.open && (!c.canMove || st.phase === 'trade')) T.dlg.close();
+    let delay = 0;
     if (changed) {
       // Am selben Gerät gespielt: nach jedem Wechsel wieder die Felder des Spielers am Zug zeigen
       if (c.mode === 'local' && old && old.turn !== st.turn) fieldsOf = null;
       const mover = (st.ev || []).filter(e => e.k === 'move' || e.k === 'jail').pop();
       if (mover) sel = st.pos[mover.s];
       else if (!old) sel = -1;
-      animate(old && old.n === st.n ? old : null, st);
-      paintDice(st, (st.ev || []).some(e => e.k === 'roll'));
+      stopAnims();
+      const same = old && old.n === st.n ? old : null;
+      const start = paintDice(st, Boolean(same) && (st.ev || []).some(e => e.k === 'roll'));
+      delay = animate(same, st, start);
+      // Knöpfe erst nutzbar, wenn die Figur steht
+      actions.classList.toggle('wait', delay > 0);
+      if (delay > 0) at(delay, () => actions.classList.remove('wait'));
     }
     const active = st.phase === 'trade' ? st.trade.from : st.turn;
     tokenEls.forEach((t, s) => {
       t.classList.toggle('out', Boolean(st.out[s]));
       t.classList.toggle('turn', s === active && !c.over && st.phase !== 'over');
     });
-    paintCells(st, c);
-    paintMid(st, c);
-    renderPlayers(st, c);
+    paintCells(st, c, changed);
+    paintMid(st, c, changed, delay);
+    renderPlayers(st, c, delay);
     renderActions(st, c);
     renderInfo();
     renderFields(st, c);
