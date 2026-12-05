@@ -88,7 +88,7 @@ const GameShell = (() => {
       </main>
       <dialog class="dlg names-dlg"><form method="dialog"><h2>Wer spielt mit?</h2><div class="names-list"></div>
         <div class="row end"><button class="btn" value="cancel">Abbrechen</button><button class="btn primary names-go" value="ok">Los geht's</button></div></form></dialog>
-      <dialog class="dlg end-dlg"><form method="dialog"><h2 class="end-title"></h2><p class="end-text"></p>
+      <dialog class="dlg end-dlg"><form method="dialog"><h2 class="end-title"></h2><p class="end-text"></p><div class="end-extra" hidden></div>
         <div class="row end"><button class="btn end-menu" type="button">Zum Menü</button><button class="btn" value="view">Ansehen</button><button class="btn primary end-again" type="button">Nochmal</button></div></form></dialog>
       <div class="toast" role="status" aria-live="polite"></div>
       <div class="confetti" aria-hidden="true"></div>`;
@@ -101,7 +101,7 @@ const GameShell = (() => {
       go: $('.go-btn'), lobbyStatus: $('.lobby-status'), back: $('.back-btn'),
       turn: $('.turnbar'), status: $('.status'), statusText: $('.status-text'), stage: $('.stage'), menuBtn: $('.menu-btn'),
       namesDlg: $('.names-dlg'), namesList: $('.names-list'), namesGo: $('.names-go'),
-      endDlg: $('.end-dlg'), endTitle: $('.end-title'), endText: $('.end-text'), endAgain: $('.end-again'), endMenu: $('.end-menu'),
+      endDlg: $('.end-dlg'), endTitle: $('.end-title'), endText: $('.end-text'), endAgain: $('.end-again'), endMenu: $('.end-menu'), endExtra: $('.end-extra'),
       toast: $('.toast'), confetti: $('.confetti'),
     };
     el.title.textContent = cfg.title;
@@ -370,9 +370,15 @@ const GameShell = (() => {
       el.endAgain.hidden = guest || againLabel === null;
       el.endAgain.textContent = S.mode === 'online' ? 'Revanche' : 'Nochmal';
       if (guest) el.endText.textContent = (text + ' Eine Revanche startet der Gastgeber.').trim();
+      // Ein Spiel kann unter dem Ergebnis eigene Inhalte zeigen (z. B. einen Rückblick auf die Partie)
+      let extra = false;
+      try { extra = Boolean(view.endExtra && view.endExtra(el.endExtra)); } catch (e) { console.error(e); }   // das Ergebnis kommt in jedem Fall
+      if (!extra) el.endExtra.innerHTML = '';
+      el.endExtra.hidden = !extra;
+      el.endDlg.classList.toggle('has-extra', extra);
       const game = S.gameId;
       if (celebrate) setTimeout(() => { if (game === S.gameId) confetti(); }, 300);
-      setTimeout(() => { if (game === S.gameId) openDialog(el.endDlg); }, celebrate ? 1500 : 900);
+      setTimeout(() => { if (game === S.gameId) { openDialog(el.endDlg); el.endDlg.scrollTop = 0; } }, celebrate ? 1500 : 900);
     }
 
     el.endAgain.addEventListener('click', () => {

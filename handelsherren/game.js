@@ -25,6 +25,8 @@ const TEMPOS = { 1: { f: 2.2, name: 'Langsam' }, 2: { f: 1.5, name: 'Mittel' }, 
 let tempo = 2;
 try { const t = Number(localStorage.getItem('handelsherren.tempo')); if (TEMPOS[t]) tempo = t; } catch (e) { /* ohne Speicher: Mittel */ }
 const speed = () => TEMPOS[tempo].f;
+// Lesezeit für einen Botenbrief: So lange wartet die Figur am Feld, während der Brief groß über dem Brett liegt
+const cardReadMs = c => Math.round((1500 + 20 * CARDS[c].text.length) * Math.sqrt(speed()));
 const N_FIELDS = 32;
 
 const GROUPS = {
@@ -609,7 +611,7 @@ const engine = {
   ai(st, seat, level) {
     const m = aiMove(st, seat, level);
     // Erst warten, bis die Figur gezogen ist und der Brief gelesen werden konnte
-    let wait = 0, owed = false;
+    let wait = 0, read = 0, owed = false;
     (st.ev || []).forEach(e => {
       if (e.k === 'owe' && !owed) { wait += 900; owed = true; }
       if (e.k === 'roll') wait += ROLL_MS;
@@ -617,13 +619,13 @@ const engine = {
       if (e.k === 'otie') wait += 900;
       if (e.k === 'order') wait += 1600;
       if (e.k === 'move') wait += Math.min(Math.abs(e.steps), 14) * STEP_MS + 180;
-      if (e.k === 'card') wait += 1500;
+      if (e.k === 'card') { wait += 300; read += cardReadMs(e.c); }
       if (e.k === 'jail') wait += 700;
       if (e.k === 'offer' || e.k === 'counter' || e.k === 'accept') wait += 500;
       if (e.k === 'build') wait += e.l >= MAX_LEVEL ? 1400 : 800;
       if (e.k === 'sell') wait += 400;
     });
-    wait = Math.min(wait * speed(), 4000 * speed());
+    wait = Math.min(wait * speed(), 4000 * speed()) + read;
     return wait ? new Promise(res => setTimeout(() => res(m), wait)) : m;
   },
 };
@@ -1011,6 +1013,7 @@ const PAWN = '<svg viewBox="0 0 20 24" aria-hidden="true"><path d="M10 1.6a4.6 4
 const view = (() => {
   let tipEl, hoverF = -1;
   let ctx, root, board, turnEl, roundEl, diceEl, letterEl, dealEl, logEl, tokensEl, playersEl, actions, info, fieldsEl;
+  let missEl, letterAt = -1;   // Botenbrief groß über dem Brett; letterAt = wann er aufgeht (ms), -1 = gar nicht
   const cells = [];
   let tokenEls = [], timers = [];
   let current = null, prev = null, sel = -1, fieldsOf = null;
@@ -1104,6 +1107,12 @@ const view = (() => {
     mid.insertAdjacentHTML('afterbegin', REALM);
     mid.append(turnEl, roundEl, diceEl, letterEl, dealEl, logEl, tempoEl);
     board.appendChild(mid);
+    // Botenbrief groß über dem Brett; Antippen schließt ihn
+    missEl = make('div', 'missive');
+    missEl.hidden = true;
+    missEl.setAttribute('role', 'status');
+    missEl.addEventListener('click', () => closeMissive());
+    board.appendChild(missEl);
     // Würfel antippen = würfeln
     diceEl.addEventListener('click', rollByDice);
     diceEl.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); rollByDice(); } });
@@ -1325,6 +1334,8 @@ const view = (() => {
           t += 700 * f1;
           return;
         }
+        // Botenbrief: Die Figur bleibt stehen, bis er gelesen ist, und zieht erst dann weiter
+        if (e.k === 'card') { letterAt = t; t += cardReadMs(e.c); return; }
         if (e.k !== 'move') return;
         const dir = e.steps < 0 ? -1 : 1;
         const n = Math.abs(e.steps);
@@ -1500,6 +1511,66 @@ const view = (() => {
     return wrap;
   }
 
+  /* --- Botenbrief groß über dem Brett --- */
+  // Was der Brief bewirkt, als kurzer Hinweis unter dem Text
+  function cardFx(st, card) {
+    const C = CARDS[card.c], evs = st.ev || [];
+    if (C.get) return [`+${fmt(C.get)}`, 'plus'];
+    if (C.pay) return [`−${fmt(C.pay)}`, 'minus'];
+    if (C.collect) return [`+${fmt(C.collect)} von jedem`, 'plus'];
+    if (C.payAll) return [`−${fmt(C.payAll)} an jeden`, 'minus'];
+    if (C.repair || C.perField) {
+      const o = evs.find(e => e.k === 'owe' && e.c === card.c && e.s === card.s);
+      return o ? [`−${fmt(o.amt)}`, 'minus'] : ['nichts zu zahlen', ''];
+    }
+    if (C.to !== undefined || C.next) {
+      const mv = evs.slice(evs.indexOf(card) + 1).find(e => e.k === 'move' && e.s === card.s);
+      return [`→ ${FIELDS[mv ? mv.to : C.to !== undefined ? C.to : st.pos[card.s]].name}`, ''];
+    }
+    if (C.back) return [`${C.back} Felder zurück`, ''];
+    if (C.jail) return ['ab in den Kerker', 'minus'];
+    if (C.free) return ['Freibrief erhalten', 'plus'];
+    if (C.skip) return ['einmal aussetzen', 'minus'];
+    return ['', ''];
+  }
+  function paintMissive(st, c, card) {
+    missEl.hidden = true;
+    missEl.classList.remove('show', 'away');
+    if (!card || letterAt < 0) return;
+    missEl.innerHTML = '';
+    const paper = make('div', 'ms-paper');
+    const kick = make('small', 'ms-kick');
+    kick.textContent = 'Botenbrief';
+    const to = make('b', 'ms-to');
+    const nm = c.nameOf(card.s);
+    to.append(pawn(card.s), text(nm === 'Du' ? 'für dich' : `für ${nm}`));
+    const p = make('p', 'ms-text');
+    p.textContent = CARDS[card.c].text;
+    paper.append(make('i', 'ms-seal'), kick, to, p);
+    const [fx, cls] = cardFx(st, card);
+    if (fx) {
+      const b = make('span', `ms-fx ${cls}`.trim());
+      b.textContent = fx;
+      paper.appendChild(b);
+    }
+    const tap = make('small', 'ms-tap');
+    tap.textContent = 'Antippen zum Schließen';
+    paper.appendChild(tap);
+    missEl.appendChild(paper);
+    at(letterAt, () => { missEl.hidden = false; if (!ctx.reduced) restart(missEl, 'show'); });
+    at(letterAt + cardReadMs(card.c), () => closeMissive());
+  }
+  function closeMissive() {
+    if (missEl.hidden || missEl.classList.contains('away')) return;
+    if (ctx.reduced) { missEl.hidden = true; return; }
+    missEl.classList.add('away');
+    setTimeout(() => {
+      if (!missEl.classList.contains('away')) return;   // inzwischen kam ein neuer Brief
+      missEl.hidden = true;
+      missEl.classList.remove('away');
+    }, 320);
+  }
+
   /* --- Mitte: wer ist dran, Runde, Würfel, Brief, Handel, Verlauf --- */
   function paintMid(st, c, changed, delay) {
     const over = c.over || st.phase === 'over';
@@ -1534,6 +1605,7 @@ const view = (() => {
       // der Brief entfaltet sich, sobald die Figur angekommen ist
       if (changed && !ctx.reduced) { letterEl.style.animationDelay = `${delay}ms`; restart(letterEl, 'show'); }
     }
+    if (changed) paintMissive(st, c, card);
     const deal = (st.ev || []).find(e => e.k === 'accept');
     const ordEv = (st.ev || []).find(e => e.k === 'order');
     dealEl.hidden = !deal && !ordEv;
@@ -2487,33 +2559,43 @@ const view = (() => {
     if (ja) out.push({ ic: '⛓️', t: 'Stammgast im Kerker', v: ja.who, d: `${ja.m}-mal eingesperrt` });
     return out;
   }
+  // Inhalt der Chronik: Kurve, Endstand, Rekorde – im eigenen Fenster oder im Ergebnisfenster am Spielende
+  function chronBody(host, head) {
+    host.innerHTML = `<div class="ch-body">${head ? '<div class="ch-endhead"><small>Chronik der Partie</small><p class="ch-sum"></p></div>' : ''}
+      <div class="ch-chart"></div><div class="ch-legend"></div>
+      <h3 class="ch-h">Rekorde</h3><div class="ch-recs"></div></div>`;
+    const q = sel => host.querySelector(sel);
+    return { sum: q('.ch-sum'), chart: q('.ch-chart'), legend: q('.ch-legend'), recs: q('.ch-recs'), tip: make('div', 'ch-tip') };
+  }
   function buildChronDialog(host) {
     const d = make('dialog', 'dlg chron-dlg');
     d.innerHTML = `<form method="dialog"><header class="ch-head"><small>Rückblick</small><h2>Chronik der Partie</h2><p class="ch-sum"></p></header>
-      <div class="ch-body"><div class="ch-chart"></div><div class="ch-legend"></div>
-      <h3 class="ch-h">Rekorde</h3><div class="ch-recs"></div></div>
+      <div class="ch-place"></div>
       <div class="ch-btns"><button class="btn primary" value="close">Schließen</button></div></form>`;
     host.appendChild(d);
     CH.dlg = d;
+    Object.assign(CH, chronBody(d.querySelector('.ch-place'), false));
     CH.sum = d.querySelector('.ch-sum');
-    CH.chart = d.querySelector('.ch-chart');
-    CH.legend = d.querySelector('.ch-legend');
-    CH.recs = d.querySelector('.ch-recs');
-    CH.tip = make('div', 'ch-tip');
   }
-  function paintChron(st, c) {
+  // Spielende: Die Chronik steht gleich im Ergebnisfenster (die Spielhülle fragt danach)
+  function endExtra(host) {
+    if (!current || !current.st.stats || current.st.stats.wh.length < 1) return false;
+    paintChron(current.st, current.c, chronBody(host, true));
+    return true;
+  }
+  function paintChron(st, c, R = CH) {
     const S = st.stats;
     const rounds = Math.ceil(S.wh[S.wh.length - 1][0]);
     const deals = S.tr.reduce((a, b) => a + b, 0) / 2, broke = st.out.filter(Boolean).length;
-    CH.sum.textContent = [rounds === 1 ? '1 Runde' : `${rounds} Runden`, deals === 1 ? '1 Handel' : `${deals} Geschäfte`,
+    R.sum.textContent = [rounds === 1 ? '1 Runde' : `${rounds} Runden`, deals === 1 ? '1 Handel' : `${deals} Geschäfte`,
       broke ? `${broke} pleite` : ''].filter(Boolean).join(' · ');
 
     // Kurve mit Antippen/Überfahren: senkrechte Linie und Stand aller zu dieser Runde
     const ch = chartSvg(st, true);
-    CH.chart.innerHTML = ch.svg;
-    CH.tip.hidden = true;
-    CH.chart.appendChild(CH.tip);
-    const svg = CH.chart.querySelector('svg');
+    R.chart.innerHTML = ch.svg;
+    R.tip.hidden = true;
+    R.chart.appendChild(R.tip);
+    const svg = R.chart.querySelector('svg');
     const guide = svg.querySelector('.guide'), dots = svg.querySelector('.gdots');
     const show = e => {
       const r = svg.getBoundingClientRect();
@@ -2525,34 +2607,34 @@ const view = (() => {
       guide.setAttribute('x2', x.toFixed(1));
       const live = ch.seats.filter(s => S.out[s] === undefined || p[0] < S.out[s] - 0.5);
       dots.innerHTML = live.map(s => `<circle cx="${x.toFixed(1)}" cy="${ch.Y(p[s + 1]).toFixed(1)}" r="3.6" style="--pc:${colorOf(s)}"/>`).join('');
-      CH.tip.innerHTML = '';
+      R.tip.innerHTML = '';
       const h = make('b');
       h.textContent = roundLabel(p[0]);
-      CH.tip.appendChild(h);
+      R.tip.appendChild(h);
       live.slice().sort((a, b) => p[b + 1] - p[a + 1]).forEach(s => {
         const row = make('span');
         const v = make('b');
         v.textContent = fmt(p[s + 1]);
         row.append(pawn(s), text(c.nameOf(s)), v);
-        CH.tip.appendChild(row);
+        R.tip.appendChild(row);
       });
-      CH.tip.hidden = false;
+      R.tip.hidden = false;
       const left = x / ch.W * r.width;
-      CH.tip.style.left = `${left}px`;
-      CH.tip.classList.toggle('flip', left > r.width / 2);
+      R.tip.style.left = `${left}px`;
+      R.tip.classList.toggle('flip', left > r.width / 2);
     };
     svg.addEventListener('pointermove', show);
     svg.addEventListener('pointerdown', show);
     svg.addEventListener('pointerleave', e => {
       if (e.pointerType !== 'mouse') return;
-      CH.tip.hidden = true;
+      R.tip.hidden = true;
       guide.setAttribute('x1', '-9');
       guide.setAttribute('x2', '-9');
       dots.innerHTML = '';
     });
 
     // Legende: Endstand mit Spitzenwert
-    CH.legend.innerHTML = '';
+    R.legend.innerHTML = '';
     rankOrder(st).forEach(s => {
       const row = make('div', 'ch-lg');
       row.style.setProperty('--pc', colorOf(s));
@@ -2564,32 +2646,32 @@ const view = (() => {
       const v = make('b');
       v.textContent = st.out[s] ? (S.out[s] !== undefined ? `pleite in Runde ${S.out[s]}` : 'pleite') : fmt(worth(st, s));
       row.append(make('i', 'ch-line'), pawn(s), nm, sm, v);
-      CH.legend.appendChild(row);
+      R.legend.appendChild(row);
     });
 
     // Rekorde als Kärtchen
-    CH.recs.innerHTML = '';
+    R.recs.innerHTML = '';
     const recs = records(st, c);
-    recs.forEach((R, k) => {
+    recs.forEach((rec, k) => {
       const card = make('div', 'ch-rec');
       card.style.setProperty('--i', String(k));
       const ic = make('span', 'ch-ic');
-      ic.textContent = R.ic;
+      ic.textContent = rec.ic;
       const tt = make('div');
       const t = make('small');
-      t.textContent = R.t;
+      t.textContent = rec.t;
       const v = make('b');
-      v.textContent = R.v;
+      v.textContent = rec.v;
       const d = make('p');
-      d.textContent = R.d;
+      d.textContent = rec.d;
       tt.append(t, v, d);
       card.append(ic, tt);
-      CH.recs.appendChild(card);
+      R.recs.appendChild(card);
     });
     if (!recs.length) {
       const p = make('p', 'ch-none');
       p.textContent = 'Diesmal gab es keine Rekorde – dafür war die Partie zu kurz.';
-      CH.recs.appendChild(p);
+      R.recs.appendChild(p);
     }
   }
   function openChron() {
@@ -2628,6 +2710,7 @@ const view = (() => {
       stopAnims();
       const same = old && old.n === st.n ? old : null;
       const start = paintDice(st, Boolean(same) && (st.ev || []).some(e => e.k === 'roll' || e.k === 'oroll'));
+      letterAt = same ? 0 : -1;
       delay = animate(same, st, start);
       // Antwort auf dein Angebot kurz einblenden
       const ans = old && (st.ev || []).find(e => (e.k === 'accept' || e.k === 'decline') && e.to === c.me && e.s !== c.me);
@@ -2668,7 +2751,7 @@ const view = (() => {
     }
   }
 
-  return { mount, render, reset };
+  return { mount, render, reset, endExtra };
 })();
 
 GameShell.start({
@@ -2705,7 +2788,7 @@ GameShell.start({
     <p>Bei „Bis Pleite“ gewinnt, wer übrig bleibt. Damit jede Partie ein Ende findet, gibt es dort die <b>Teuerung</b>:
     Ab Runde ${INFL_FROM} steigen alle Mieten alle ${INFL_EVERY} Runden um die Hälfte.
     Bei 15 oder 30 Runden gewinnt nach der letzten Runde das größte Vermögen (Bargeld, Felder, Gebäude).
-    Danach zeigt die <b>Chronik</b>, wie sich das Vermögen entwickelt hat, und die Rekorde der Partie.</p>`,
+    Am Ende zeigt die <b>Chronik</b> im Ergebnisfenster, wie sich das Vermögen entwickelt hat, und die Rekorde der Partie.</p>`,
   describe(prev, vis, ctx) {
     if (!prev || prev.moves === vis.moves) return '';
     return describeEvents(vis.ev || [], ctx.nameOf);
