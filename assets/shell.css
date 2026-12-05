@@ -92,6 +92,7 @@ body {
 
 /* ---------- Zugleiste und Status ---------- */
 .turnbar { flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.shell.no-turnbar > .turnbar { display: none !important; }
 .turn-pill {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 5px 11px; border: 1px solid var(--border); border-radius: 999px;

@@ -202,7 +202,7 @@ function aiDecide(st, seat, level) {
   return { t: 'pass' };
 }
 
-/* ---------- Darstellung ---------- */
+/* ---------- Darstellung: Spieltisch ---------- */
 const cardHTML = c => {
   if (c < 0) return '<span class="back-art"></span>';
   const s = suitOf(c);
@@ -210,9 +210,16 @@ const cardHTML = c => {
 };
 const cardLabel = c => (c < 0 ? 'verdeckte Karte' : `${SUIT_NAMES[suitOf(c)]} ${RANKS[rankOf(c)]}`);
 const verb = (who, du, er) => (who === 'Du' ? `Du ${du}` : `${who} ${er}`);
+const livesText = l => (l < 0 ? 'raus' : l === 0 ? 'schwimmt' : '●'.repeat(l) + '○'.repeat(LIVES - l));
+const handText = h => {
+  const v = handValue(h);
+  return v === 33 ? 'Feuer!' : v === 30.5 ? 'Drilling 30½' : `${v} ${SUITS[bestSuit(h)]}`;
+};
 
 const view = (() => {
-  let ctx, root, el = {}, current = null, selH = -1, selT = -1, prevKey = null;
+  let ctx, root, felt, el = {}, seats = [], crowded = false, seatKey = '', current = null, prev = null;
+  let selH = -1, selT = -1, flyers = [];
+  const bubbleTimers = {};
 
   function make(tag, cls, html) {
     const e = document.createElement(tag);
@@ -220,53 +227,98 @@ const view = (() => {
     if (html !== undefined) e.innerHTML = html;
     return e;
   }
+  function cardButton(onTap) {
+    const b = make('button', 'card');
+    b.type = 'button';
+    b.addEventListener('click', onTap);
+    return b;
+  }
+  // Karte zeichnen (nur wenn sie sich geändert hat)
+  function paint(e, c) {
+    const id = String(c);
+    if (e.dataset.c === id) return;
+    e.dataset.c = id;
+    e.classList.remove('back', 'suit0', 'suit1', 'suit2', 'suit3');
+    e.classList.add(c < 0 ? 'back' : `suit${suitOf(c)}`);
+    e.innerHTML = cardHTML(c);
+    e.setAttribute('aria-label', cardLabel(c));
+  }
 
   function mount(host, c) {
     ctx = c;
     root = make('div', 'sw');
-    el.info = make('div', 'sw-info');
-    el.tableZone = make('section', 'sw-zone');
-    el.tableHead = make('div', 'sw-head', '<b>Tisch</b><span class="deck"></span>');
-    el.table = make('div', 'cards');
-    el.tableZone.append(el.tableHead, el.table);
-    el.handZone = make('section', 'sw-zone mine');
-    el.handHead = make('div', 'sw-head', '<b>Deine Karten</b><span class="val"></span>');
-    el.hand = make('div', 'cards');
-    el.handZone.append(el.handHead, el.hand);
-    el.tableCards = [0, 1, 2].map(k => {
-      const b = make('button', 'card');
-      b.type = 'button';
-      b.addEventListener('click', () => tapTable(k));
-      el.table.appendChild(b);
-      return b;
-    });
-    el.handCards = [0, 1, 2].map(k => {
-      const b = make('button', 'card');
-      b.type = 'button';
-      b.addEventListener('click', () => tapHand(k));
-      el.hand.appendChild(b);
-      return b;
-    });
+    felt = make('div', 'felt');
+    el.seats = make('div', 'seats');
+    el.center = make('div', 'center');
+    el.deck = make('div', 'deck', '<span class="card back"><span class="back-art"></span></span><span class="card back top"><span class="back-art"></span></span><b></b>');
+    el.table = make('div', 'table-cards');
+    el.tableCards = [0, 1, 2].map(k => { const b = cardButton(() => tapTable(k)); el.table.appendChild(b); return b; });
+    el.msg = make('div', 'center-msg');
+    el.msgTitle = make('div', 'msg-title');
+    el.msgSub = make('div', 'msg-sub');
+    el.btnDeal = make('button', 'btn primary', 'Austeilen');
+    el.btnDeal.type = 'button';
+    el.btnDeal.addEventListener('click', () => act({ t: 'deal' }));
+    el.msg.append(el.msgTitle, el.msgSub, el.btnDeal);
+    el.center.append(el.deck, el.table, el.msg);
+    el.me = make('div', 'me-area');
+    el.meHead = make('div', 'me-head');
+    el.meName = make('b');
+    el.meLives = make('span', 'lv');
+    el.meTag = make('span', 'tag');
+    el.meVal = make('span', 'val');
+    el.meHead.append(el.meName, el.meLives, el.meTag, el.meVal);
+    el.hand = make('div', 'hand');
+    el.handCards = [0, 1, 2].map(k => { const b = cardButton(() => tapHand(k)); el.hand.appendChild(b); return b; });
+    el.out = make('div', 'me-out', 'Du bist raus – schau zu.');
+    el.me.append(el.meHead, el.hand, el.out);
+    felt.append(el.seats, el.center, el.me);
     el.actions = make('div', 'sw-actions');
-    el.btnAll = make('button', 'btn', 'Alle tauschen');
+    el.btnAll = make('button', 'btn');
     el.btnPass = make('button', 'btn', 'Schieben');
     el.btnKnock = make('button', 'btn primary', 'Klopfen');
     [el.btnAll, el.btnPass, el.btnKnock].forEach(b => { b.type = 'button'; el.actions.appendChild(b); });
     el.btnAll.addEventListener('click', () => act({ t: 'all' }));
     el.btnPass.addEventListener('click', () => act({ t: 'pass' }));
     el.btnKnock.addEventListener('click', () => act({ t: 'knock' }));
-    el.round = make('section', 'sw-round');
-    el.roundTitle = make('h3', 'sw-round-title');
-    el.roundList = make('ul', 'sw-round-list');
-    el.btnDeal = make('button', 'btn primary sw-deal', 'Austeilen');
-    el.btnDeal.type = 'button';
-    el.btnDeal.addEventListener('click', () => act({ t: 'deal' }));
-    el.round.append(el.roundTitle, el.roundList, el.btnDeal);
-    root.append(el.info, el.round, el.tableZone, el.handZone, el.actions);
+    root.append(felt, el.actions);
     host.appendChild(root);
   }
 
-  function reset() { selH = -1; selT = -1; prevKey = null; }
+  // Gegner im Bogen über dem Tisch, in Zugreihenfolge nach mir
+  function buildSeats(n, me) {
+    el.seats.innerHTML = '';
+    seats = [];
+    const opp = [];
+    for (let k = 1; k < n; k++) opp.push((me + k) % n);
+    const m = opp.length;
+    crowded = m >= 4;
+    el.seats.classList.toggle('crowded', crowded);
+    // Außen sitzen die Gegner tiefer (Bogen) – den Platz dafür unten freihalten
+    const arc = m > 2 ? 26 : 8;
+    el.seats.style.paddingBottom = `${m > 1 ? arc : 0}px`;
+    opp.forEach((s, i) => {
+      const d = make('div', 'seat');
+      d.style.setProperty('--pc', ctx.colors[s]);
+      const t = m === 1 ? 0 : (i / (m - 1)) * 2 - 1;
+      d.style.setProperty('--dy', `${Math.round(t * t * arc)}px`);
+      const fan = make('div', 'mini-fan');
+      const cards = [0, 1, 2].map(() => { const e = make('span', 'card mini'); fan.appendChild(e); return e; });
+      const parts = { bubble: make('div', 'bubble'), nm: make('div', 'nm'), lv: make('div', 'lv'), tag: make('div', 'tag'), val: make('div', 'val') };
+      d.append(parts.bubble, fan, parts.nm, parts.lv, parts.val, parts.tag);
+      el.seats.appendChild(d);
+      seats[s] = Object.assign({ d, cards }, parts);
+    });
+  }
+
+  // Bei vielen Gegnern ist der Platz knapp: „Computer 5“ → „Comp. 5“
+  function seatName(name) {
+    if (!crowded || name.length <= 8) return name;
+    const m = /^(\S+)\s+(\d+)$/.exec(name);
+    return m ? `${m[1].slice(0, 4)}. ${m[2]}` : name;
+  }
+
+  function reset() { selH = -1; selT = -1; prev = null; seatKey = ''; clearFlyers(); }
 
   function act(m) {
     if (!current || !current.c.canMove) return;
@@ -285,103 +337,180 @@ const view = (() => {
     selT = selT === k ? -1 : k;
     paintSelection();
   }
+  // Auswahl + Vorschau: welcher Wert entsteht beim Tausch?
   function paintSelection() {
-    el.handCards.forEach((b, k) => b.classList.toggle('sel', k === selH));
-    el.tableCards.forEach((b, k) => b.classList.toggle('sel', k === selT));
+    const st = current && current.st;
+    const hand = st && st.hands[current.c.me];
+    el.handCards.forEach((b, k) => {
+      b.classList.toggle('sel', k === selH);
+      if (selT >= 0 && hand) { const nh = hand.slice(); nh[k] = st.table[selT]; b.dataset.preview = valueText(handValue(nh)); } else delete b.dataset.preview;
+    });
+    el.tableCards.forEach((b, k) => {
+      b.classList.toggle('sel', k === selT);
+      if (selH >= 0 && hand) { const nh = hand.slice(); nh[selH] = st.table[k]; b.dataset.preview = valueText(handValue(nh)); } else delete b.dataset.preview;
+    });
     root.classList.toggle('picking', selH >= 0 || selT >= 0);
   }
 
-  // Karte setzen; geänderte Karten drehen sich neu auf
-  function setCard(b, c, delay) {
-    const id = String(c);
-    if (b.dataset.c === id) return;
-    b.dataset.c = id;
-    b.className = 'card' + (c < 0 ? ' back' : ` suit${suitOf(c)}`);
-    b.innerHTML = cardHTML(c);
-    b.setAttribute('aria-label', cardLabel(c));
-    if (!ctx.reduced) {
-      b.style.animationDelay = `${delay || 0}ms`;
-      b.classList.add('flip');
+  function tagFor(st, reveal, s) {
+    if (reveal) {
+      if (reveal.losers.includes(s)) return st.lives[s] < 0 ? 'raus' : st.lives[s] === 0 ? 'schwimmt jetzt' : '−1 Leben';
+      if (s === reveal.by && reveal.reason !== 'stapel') return reveal.reason === 'klopfen' ? 'klopfte' : reveal.reason === 'feuer' ? 'Feuer!' : '31!';
+      return '';
     }
+    return st.stage === 'play' && st.knock === s ? 'klopft' : '';
+  }
+
+  function roundTitle(st) {
+    const r = st.roundEnd;
+    if (!r) return '';
+    const by = ctx.nameOf(r.by);
+    if (r.reason === 'feuer') return `Feuer! ${verb(by, 'hast', 'hat')} drei Asse.`;
+    if (r.reason === '31') return `${verb(by, 'hast', 'hat')} 31!`;
+    if (r.reason === 'klopfen') return `${verb(by, 'hast', 'hat')} geklopft – Runde vorbei.`;
+    return 'Der Stapel ist leer – Runde vorbei.';
   }
 
   function render(st, c) {
-    current = { st, c };
     const me = c.me;
+    const key = `${st.n}:${me}`;
+    if (key !== seatKey) { buildSeats(st.n, me); seatKey = key; prev = null; }
+    const old = prev;
+    const changed = !old || old.moves !== st.moves || old.stage !== st.stage || old.round !== st.round;
+    prev = st;
+    current = { st, c };
     if (!c.canMove) { selH = -1; selT = -1; }
+    if (changed) { clearFlyers(); selH = -1; selT = -1; }
     const playing = st.stage === 'play';
-    el.round.hidden = playing;
-    el.tableZone.hidden = !playing;
-    el.handZone.hidden = !playing;
-    el.actions.hidden = !playing;
-    const key = `${st.round}`;
-    const fresh = key !== prevKey;
-    prevKey = key;
+    const reveal = playing ? null : st.roundEnd;
+
+    // Gegner
+    for (let s = 0; s < st.n; s++) {
+      const S = seats[s];
+      if (!S) continue;
+      const h = reveal ? reveal.hands[s] : st.hands[s];
+      S.d.classList.toggle('out', !h);
+      S.d.classList.toggle('active', playing && st.turn === s);
+      S.d.classList.toggle('dealer', st.stage === 'round' && st.turn === s);
+      S.d.classList.toggle('lost', Boolean(reveal && reveal.losers.includes(s)));
+      S.d.classList.toggle('revealed', Boolean(reveal));
+      S.nm.textContent = seatName(ctx.nameOf(s));
+      S.nm.title = ctx.nameOf(s);
+      S.lv.textContent = livesText(st.lives[s]);
+      if (h) h.forEach((card, i) => paint(S.cards[i], card));
+      S.val.textContent = reveal && h ? valueText(reveal.values[s]) : '';
+      S.tag.textContent = tagFor(st, reveal, s);
+    }
+
+    // Mitte: Tisch und Stapel – oder Rundenergebnis
+    el.table.hidden = !playing;
+    el.deck.hidden = !playing;
+    el.msg.hidden = playing;
     if (playing) {
-      st.table.forEach((card, k) => setCard(el.tableCards[k], card, fresh ? 80 * k : 0));
-      const hand = st.hands[me];
-      el.hand.hidden = !hand;
-      if (hand) {
-        hand.forEach((card, k) => setCard(el.handCards[k], card, fresh ? 240 + 80 * k : 0));
-        const v = handValue(hand);
-        el.handHead.querySelector('.val').textContent = v === 33 ? 'Feuer!' : v === 30.5 ? 'Drilling: 30½' : `Wert ${v} ${SUITS[bestSuit(hand)]}`;
-        el.handHead.querySelector('b').textContent = 'Deine Karten';
-      } else {
-        el.handHead.querySelector('b').textContent = 'Du bist raus – schau zu';
-        el.handHead.querySelector('.val').textContent = '';
-      }
+      st.table.forEach((card, k) => paint(el.tableCards[k], card));
       const deckN = typeof st.deck === 'number' ? st.deck : st.deck.length;
-      el.tableHead.querySelector('.deck').textContent = `Stapel: ${deckN}`;
-      el.btnKnock.disabled = !c.canMove || st.knock !== -1;
+      el.deck.querySelector('b').textContent = deckN;
+      el.deck.classList.toggle('empty', deckN < 3);
+    } else {
+      el.msgTitle.textContent = roundTitle(st);
+      el.msgSub.textContent = st.stage === 'round' ? (c.canMove ? 'Du teilst die nächste Runde aus.' : `${ctx.nameOf(st.turn)} teilt gleich neu aus …`) : '';
+      el.btnDeal.hidden = !(st.stage === 'round' && c.canMove);
+    }
+
+    // Ich
+    const myH = reveal ? reveal.hands[me] : st.hands[me];
+    el.hand.hidden = !myH;
+    el.out.hidden = Boolean(myH);
+    el.meName.textContent = ctx.nameOf(me);
+    el.meLives.textContent = livesText(st.lives[me]);
+    el.meTag.textContent = tagFor(st, reveal, me);
+    if (myH) {
+      myH.forEach((card, k) => paint(el.handCards[k], card));
+      el.meVal.textContent = reveal ? valueText(reveal.values[me]) : handText(myH);
+    } else el.meVal.textContent = '';
+    el.me.classList.toggle('active', playing && c.canMove);
+    el.me.classList.toggle('lost', Boolean(reveal && reveal.losers.includes(me)));
+
+    // Knöpfe
+    el.actions.hidden = !playing || !st.hands[me];
+    if (playing) {
+      el.btnAll.innerHTML = `Alle tauschen <small>→ ${valueText(handValue(st.table))}</small>`;
       el.btnAll.disabled = !c.canMove;
       el.btnPass.disabled = !c.canMove;
-      paintSelection();
-    } else renderRound(st, c);
-    // Hinweiszeile: wer hat geklopft, wie viele Leben
-    const info = [];
-    if (playing && st.knock !== -1) info.push(`${verb(ctx.nameOf(st.knock), 'hast', 'hat')} geklopft – jeder hat noch einen Zug.`);
-    if (playing && st.hands[me] && st.lives[me] === 0) info.push('Du schwimmst – noch ein verlorenes Spiel und du bist raus.');
-    el.info.textContent = info.join(' ');
-    el.info.hidden = !info.length;
+      el.btnKnock.disabled = !c.canMove || st.knock !== -1;
+    }
     root.classList.toggle('active', c.canMove);
+    paintSelection();
+
+    if (changed && !ctx.reduced) animate(old, st, me);
   }
 
-  function renderRound(st, c) {
-    const r = st.roundEnd;
-    if (!r) return;
-    const byName = ctx.nameOf(r.by);
-    el.roundTitle.textContent = r.reason === 'feuer' ? `Feuer! ${verb(byName, 'hast', 'hat')} drei Asse.`
-      : r.reason === '31' ? `${verb(byName, 'hast', 'hat')} 31!`
-      : r.reason === 'klopfen' ? `${verb(byName, 'hast', 'hat')} geklopft – Runde vorbei.`
-      : 'Der Stapel ist leer – Runde vorbei.';
-    el.roundList.innerHTML = '';
-    r.hands.forEach((h, s) => {
-      if (!h) return;
-      const li = make('li', r.losers.includes(s) ? 'lost' : '');
-      li.style.setProperty('--pc', ctx.colors[s]);
-      const name = make('span', 'nm');
-      name.textContent = ctx.nameOf(s);
-      const cards = make('span', 'mini');
-      h.forEach(card => {
-        const m = make('span', `card small suit${suitOf(card)}`, cardHTML(card));
-        m.setAttribute('aria-label', cardLabel(card));
-        cards.appendChild(m);
+  /* ---------- Bewegung: Karten fliegen ---------- */
+  function clearFlyers() {
+    flyers.forEach(x => { x.anim.cancel(); x.f.remove(); x.to.classList.remove('incoming'); });
+    flyers = [];
+  }
+  function slot(seat, h) {
+    if (seat === current.c.me) return el.handCards[h];
+    return seats[seat] ? seats[seat].cards[h] : null;
+  }
+  function fly(from, to, face, delay) {
+    if (!from || !to) return;
+    const fr = felt.getBoundingClientRect(), a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+    if (!a.width || !b.width) return;
+    const f = make('div', 'card flyer');
+    paint(f, face);
+    Object.assign(f.style, { left: `${b.left - fr.left}px`, top: `${b.top - fr.top}px`, width: `${b.width}px`, height: `${b.height}px` });
+    felt.appendChild(f);
+    to.classList.add('incoming');
+    const dx = a.left + a.width / 2 - (b.left + b.width / 2), dy = a.top + a.height / 2 - (b.top + b.height / 2);
+    const anim = f.animate(
+      [{ transform: `translate(${dx}px, ${dy}px) scale(${a.width / b.width})` }, { transform: 'translate(0, -14px) scale(1.06)', offset: 0.8 }, { transform: 'none' }],
+      { duration: 460, delay, easing: 'cubic-bezier(.3,.6,.3,1)', fill: 'backwards' });
+    const x = { f, to, anim };
+    anim.onfinish = () => { f.remove(); to.classList.remove('incoming'); flyers = flyers.filter(y => y !== x); };
+    flyers.push(x);
+  }
+  function bubble(seat, text) {
+    const S = seats[seat];
+    if (!S) return;
+    S.bubble.textContent = text;
+    S.bubble.classList.add('show');
+    clearTimeout(bubbleTimers[seat]);
+    bubbleTimers[seat] = setTimeout(() => S.bubble.classList.remove('show'), 1700);
+  }
+
+  function animate(old, st, me) {
+    const L = st.last;
+    if (st.stage !== 'play') return;               // Rundenende: Ergebnis gleich zeigen
+    if (!old) { if (st.moves === 0) dealAnim(st, me); return; }
+    if (!L || st.moves !== old.moves + 1) return;
+    if (L.t === 'deal') { dealAnim(st, me); return; }
+    if (L.t === 'one' || L.t === 'all') {
+      const pairs = L.t === 'one' ? [[L.h, L.k]] : [[0, 0], [1, 1], [2, 2]];
+      pairs.forEach(([h, k], i) => {
+        fly(slot(L.seat, h), el.tableCards[k], st.table[k], i * 70);
+        fly(el.tableCards[k], slot(L.seat, h), L.seat === me ? st.hands[me][h] : old.table[k], 90 + i * 70);
       });
-      const val = make('b', 'v', valueText(r.values[s]));
-      const tag = make('span', 'tag');
-      const after = st.lives[s];
-      if (r.losers.includes(s)) tag.textContent = after < 0 ? 'raus' : after === 0 ? 'schwimmt jetzt' : '−1 Leben';
-      else if (s === r.by && r.reason !== 'stapel') tag.textContent = r.reason === 'klopfen' ? 'klopfte' : r.reason === 'feuer' ? 'Feuer' : '31';
-      li.append(name, cards, val, tag);
-      el.roundList.appendChild(li);
-    });
-    el.btnDeal.hidden = !(st.stage === 'round' && c.canMove);
+      bubble(L.seat, L.t === 'one' ? 'tauscht' : 'alle drei!');
+    } else if (L.t === 'pass') {
+      bubble(L.seat, 'schiebt');
+      if (L.newTable) st.table.forEach((card, k) => fly(el.deck, el.tableCards[k], card, 250 + k * 90));
+    } else if (L.t === 'knock') bubble(L.seat, 'klopft!');
+  }
+
+  // Austeilen: reihum je eine Karte vom Stapel, dann der Tisch
+  function dealAnim(st, me) {
+    let delay = 0;
+    const order = [];
+    for (let k = 1; k <= st.n; k++) { const s = (st.dealer + k) % st.n; if (st.hands[s]) order.push(s); }
+    for (let r = 0; r < 3; r++) order.forEach(s => { fly(el.deck, slot(s, r), s === me ? st.hands[me][r] : -1, delay); delay += 45; });
+    st.table.forEach((card, k) => { fly(el.deck, el.tableCards[k], card, delay + 80); delay += 70; });
   }
 
   return { mount, render, reset };
 })();
 
-const livesText = l => (l < 0 ? 'raus' : l === 0 ? 'schwimmt' : '●'.repeat(l) + '○'.repeat(LIVES - l));
 
 GameShell.start({
   id: 'schwimmen',
@@ -390,6 +519,7 @@ GameShell.start({
   counts: [2, 3, 4, 5, 6],
   modes: ['ai', 'online'],
   fillAi: true,
+  turnBar: false,               // Spieler sitzen am Tisch
   engine,
   view,
   aiDelay: 950,

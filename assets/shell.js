@@ -641,6 +641,7 @@ const GameShell = (() => {
     window.addEventListener('pagehide', () => { if (S.room) S.room.close(); });
 
     /* ---------- Start ---------- */
+    if (cfg.turnBar === false) el.root.classList.add('no-turnbar');   // Spiel zeigt die Spieler selbst
     view.mount(el.stage, { move: humanMove, colors: COLORS, toast, reduced: REDUCED, nameOf });
     renderMenu();
     render();
