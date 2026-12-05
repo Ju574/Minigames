@@ -1,0 +1,1219 @@
+'use strict';
+
+/* ============================================================
+   Handelsherren – Würfel- und Handelsspiel im Mittelalter, 2 bis 6 Spieler.
+   Rundkurs mit 32 Feldern: Städte, Handelswege und Betriebe kaufen,
+   Miete kassieren, Häuser und Burgen bauen, untereinander handeln.
+   Wer pleite ist, scheidet aus. Wahlweise endet das Spiel nach fester
+   Rundenzahl – dann gewinnt das größte Vermögen.
+   Gerüst: ../assets/shell.js (keine verdeckten Infos, alles liegt offen)
+   ============================================================ */
+
+const START_CASH = 1200;
+const PASS_BONUS = 150;
+const BAIL = 50;
+const MAX_LEVEL = 4;               // 1–3 Häuser, 4 = Burg
+const RENT_MULT = [1, 2, 5, 14, 30, 45];   // einzeln, ganze Gruppe, 1–3 Häuser, Burg
+const STEP_MS = 120;               // Dauer eines Feldschritts in der Animation
+const N_FIELDS = 32;
+
+const GROUPS = {
+  A: { name: 'Weiler', color: '#7a8b99', house: 50 },
+  B: { name: 'Dörfer', color: '#6b9e5a', house: 50 },
+  C: { name: 'Marktflecken', color: '#c58b3c', house: 100 },
+  D: { name: 'Flussorte', color: '#4aa3a0', house: 100 },
+  E: { name: 'Bergstädte', color: '#9a6bc9', house: 150 },
+  F: { name: 'Burgstädte', color: '#c25b3f', house: 150 },
+  G: { name: 'Residenzen', color: '#d4b24a', house: 200 },
+};
+
+// t: Feldart, g: Gruppe, p: Preis
+const FIELDS = [
+  { t: 'start', name: 'Stadt|tor', icon: '🏰', text: `Wer hier vorbeizieht oder landet, bekommt ${PASS_BONUS} Taler Marktgeld.` },
+  { t: 'town', g: 'A', name: 'Krähen|winkel', p: 60 },
+  { t: 'card', name: 'Boten|brief', icon: '📜' },
+  { t: 'town', g: 'A', name: 'Moor|bach', p: 60 },
+  { t: 'route', name: 'Fluss|fähre', icon: '⛵', p: 200 },
+  { t: 'town', g: 'B', name: 'Linden|au', p: 100 },
+  { t: 'town', g: 'B', name: 'Hasen|feld', p: 100 },
+  { t: 'town', g: 'B', name: 'Birken|hain', p: 120 },
+  { t: 'jail', name: 'Kerker', icon: '⛓️', text: 'Nur zu Besuch – außer die Stadtwache hat dich hergebracht.' },
+  { t: 'town', g: 'C', name: 'Stein|furt', p: 140 },
+  { t: 'work', name: 'Wasser|mühle', icon: '⚙️', p: 150 },
+  { t: 'town', g: 'C', name: 'Eichen|brück', p: 140 },
+  { t: 'town', g: 'C', name: 'Raben|stein', p: 160 },
+  { t: 'route', name: 'Salzweg', icon: '🐎', p: 200 },
+  { t: 'town', g: 'D', name: 'Falken|au', p: 180 },
+  { t: 'town', g: 'D', name: 'Wolfs|grund', p: 200 },
+  { t: 'rest', name: 'Jahr|markt', icon: '🎪', text: 'Gaukler, Musik und Met – hier passiert nichts. Ruh dich aus.' },
+  { t: 'town', g: 'E', name: 'Silber|berg', p: 220 },
+  { t: 'card', name: 'Boten|brief', icon: '📜' },
+  { t: 'town', g: 'E', name: 'Gold|bach', p: 220 },
+  { t: 'town', g: 'E', name: 'Löwen|stein', p: 240 },
+  { t: 'route', name: 'Pilger|pfad', icon: '🥾', p: 200 },
+  { t: 'town', g: 'F', name: 'Adler|horst', p: 260 },
+  { t: 'town', g: 'F', name: 'Greifen|burg', p: 280 },
+  { t: 'gojail', name: 'Stadt|wache', icon: '🛡️', text: 'Die Wache greift dich auf – ab in den Kerker, ohne Marktgeld.' },
+  { t: 'town', g: 'G', name: 'Hohen|wacht', p: 300 },
+  { t: 'work', name: 'Kloster|brauerei', icon: '🍺', p: 150 },
+  { t: 'town', g: 'G', name: 'Königs|furt', p: 320 },
+  { t: 'card', name: 'Boten|brief', icon: '📜' },
+  { t: 'route', name: 'See|hafen', icon: '⚓', p: 200 },
+  { t: 'tax', name: 'Zehnt', icon: '💰', text: 'Zahle ein Zehntel deines Bargelds, mindestens 50 Taler.' },
+  { t: 'town', g: 'G', name: 'Kaiser|pfalz', p: 350 },
+];
+FIELDS.forEach(F => {
+  F.hy = F.name.replace(/\|/g, '\u00ad');   // weiche Trennstellen für schmale Felder
+  F.name = F.name.replace(/\|/g, '');
+  if (F.t === 'town') F.r = Math.max(2, Math.round(F.p * 0.08));
+  if (F.t === 'card') F.text = 'Zieh einen Botenbrief – mal Glück, mal Pech.';
+});
+const GROUP_FIELDS = {};
+FIELDS.forEach((F, i) => { if (F.g) (GROUP_FIELDS[F.g] = GROUP_FIELDS[F.g] || []).push(i); });
+
+const CARDS = [
+  { text: 'Gute Ernte! Du erhältst 100 Taler.', get: 100 },
+  { text: 'Ein Taschendieb auf dem Markt: Zahle 50 Taler.', pay: 50 },
+  { text: 'Reise zum Stadttor und kassiere das Marktgeld.', to: 0 },
+  { text: 'Der König ruft zum Hoftag: Reise nach Kaiserpfalz.', to: 31 },
+  { text: 'Eine Händlerkarawane nimmt dich mit bis zum nächsten Handelsweg.', next: 'route' },
+  { text: 'Beim Schmuggeln erwischt – ab in den Kerker!', jail: true },
+  { text: 'Freibrief des Bischofs: Damit kommst du einmal aus dem Kerker. Du behältst ihn, bis du ihn brauchst.', free: true },
+  { text: 'Du wirst Zunftmeister: Jeder Mitspieler zahlt dir 25 Taler.', collect: 25 },
+  { text: 'Du lädst zum Festmahl: Zahle jedem Mitspieler 20 Taler.', payAll: 20 },
+  { text: 'Ein Sturm deckt Dächer ab: Zahle 25 Taler je Haus und 100 Taler je Burg.', repair: true },
+  { text: 'Erbschaft eines entfernten Vetters: Du erhältst 150 Taler.', get: 150 },
+  { text: 'Spende für den Dombau: Zahle 75 Taler.', pay: 75 },
+  { text: 'Ein Pilger führt dich in die Irre: Gehe 3 Felder zurück.', back: 3 },
+  { text: 'Der Steuereintreiber kommt: Zahle 20 Taler für jedes Feld, das dir gehört.', perField: 20 },
+  { text: 'Ein Kaufmann zahlt dir Zinsen: Du erhältst 50 Taler.', get: 50 },
+  { text: 'Dein Pferd lahmt: Du setzt beim nächsten Mal aus.', skip: true },
+  { text: 'Der Müller braucht Hilfe: Rücke vor bis zum nächsten Betrieb.', next: 'work' },
+];
+
+/* ---------- Hilfen ---------- */
+function rnd(n) { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; }
+const die = () => 1 + rnd(6);
+function shuffled(n) {
+  const a = Array.from({ length: n }, (_, i) => i);
+  for (let i = n - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+const clone = st => JSON.parse(JSON.stringify(st));
+const isProp = f => Number.isInteger(f) && f >= 0 && f < N_FIELDS && ['town', 'route', 'work'].includes(FIELDS[f].t);
+const houseCost = f => GROUPS[FIELDS[f].g].house;
+const mortValue = f => FIELDS[f].p / 2;
+const unmortCost = f => Math.ceil(FIELDS[f].p * 0.55 / 5) * 5;
+const fmt = n => `${Math.round(n).toLocaleString('de-DE')} T`;
+const aliveSeats = st => Array.from({ length: st.n }, (_, s) => s).filter(s => !st.out[s]);
+const owned = (st, s) => FIELDS.map((_, f) => f).filter(f => st.owner[f] === s);
+const countType = (st, s, t) => FIELDS.filter((F, f) => F.t === t && st.owner[f] === s).length;
+const groupComplete = (st, s, g) => GROUP_FIELDS[g].every(f => st.owner[f] === s);
+const groupBuilt = (st, g) => GROUP_FIELDS[g].some(f => st.level[f] > 0);
+const minBy = (arr, key) => arr.reduce((best, x) => (best === undefined || key(x) < key(best) ? x : best), undefined);
+const ev = (st, e) => st.ev.push(e);
+
+function rentOf(st, f, dsum) {
+  const F = FIELDS[f], o = st.owner[f];
+  if (o === null || o < 0 || st.mort[f]) return 0;
+  if (F.t === 'town') {
+    const l = st.level[f];
+    return F.r * (l > 0 ? RENT_MULT[l + 1] : groupComplete(st, o, F.g) ? 2 : 1);
+  }
+  if (F.t === 'route') return 25 * 2 ** (countType(st, o, 'route') - 1);
+  return (dsum || 7) * (countType(st, o, 'work') === 2 ? 10 : 4);
+}
+
+function worth(st, s) {
+  let v = st.cash[s];
+  owned(st, s).forEach(f => {
+    v += st.mort[f] ? FIELDS[f].p / 2 : FIELDS[f].p;
+    if (FIELDS[f].t === 'town') v += st.level[f] * houseCost(f);
+  });
+  return v;
+}
+
+/* ---------- Was ist erlaubt? ---------- */
+function canBuild(st, s, f) {
+  if (!isProp(f) || FIELDS[f].t !== 'town' || st.owner[f] !== s) return false;
+  const g = GROUP_FIELDS[FIELDS[f].g];
+  if (!groupComplete(st, s, FIELDS[f].g) || g.some(x => st.mort[x])) return false;
+  if (st.level[f] >= MAX_LEVEL || st.level[f] > Math.min(...g.map(x => st.level[x]))) return false;
+  return st.cash[s] >= houseCost(f);
+}
+function canSell(st, s, f) {
+  if (!isProp(f) || FIELDS[f].t !== 'town' || st.owner[f] !== s || st.level[f] <= 0) return false;
+  return st.level[f] >= Math.max(...GROUP_FIELDS[FIELDS[f].g].map(x => st.level[x]));
+}
+function canMort(st, s, f) {
+  if (!isProp(f) || st.owner[f] !== s || st.mort[f]) return false;
+  return FIELDS[f].t !== 'town' || !groupBuilt(st, FIELDS[f].g);
+}
+const canUnmort = (st, s, f) => isProp(f) && st.owner[f] === s && st.mort[f] && st.cash[s] >= unmortCost(f);
+const tradeable = (st, f) => isProp(f) && st.owner[f] >= 0 && (FIELDS[f].t !== 'town' || !groupBuilt(st, FIELDS[f].g));
+
+function offerOk(st, s, m) {
+  const to = m.to;
+  if (!Number.isInteger(to) || to < 0 || to >= st.n || to === s || st.out[to]) return false;
+  const give = m.give, get = m.get, gc = m.gc, wc = m.wc;
+  if (!Array.isArray(give) || !Array.isArray(get) || give.length > 10 || get.length > 10) return false;
+  if (new Set(give).size !== give.length || new Set(get).size !== get.length) return false;
+  if (!give.every(f => tradeable(st, f) && st.owner[f] === s)) return false;
+  if (!get.every(f => tradeable(st, f) && st.owner[f] === to)) return false;
+  if (!Number.isInteger(gc) || !Number.isInteger(wc) || gc < 0 || wc < 0 || gc > st.cash[s] || wc > st.cash[to]) return false;
+  return (give.length > 0 || gc > 0) && (get.length > 0 || wc > 0);
+}
+
+/* ---------- Geld, Pleite ---------- */
+// Fehlt Geld, wird automatisch flüssig gemacht: erst lose Felder verpfänden, dann Gebäude verkaufen, dann den Rest
+function liqStep(st, s) {
+  const mine = owned(st, s);
+  const mortable = mine.filter(f => canMort(st, s, f));
+  const loose = mortable.filter(f => FIELDS[f].t !== 'town' || !groupComplete(st, s, FIELDS[f].g));
+  if (loose.length) return { t: 'mort', f: minBy(loose, f => FIELDS[f].p) };
+  const sellable = mine.filter(f => canSell(st, s, f));
+  if (sellable.length) return { t: 'sell', f: minBy(sellable, f => houseCost(f) * 10 - st.level[f]) };
+  if (mortable.length) return { t: 'mort', f: minBy(mortable, f => FIELDS[f].p) };
+  return null;
+}
+function raise(st, s, need) {
+  for (let guard = 0; st.cash[s] < need && guard < 300; guard++) {
+    const step = liqStep(st, s);
+    if (!step) break;
+    if (step.t === 'mort') { st.mort[step.f] = true; st.cash[s] += mortValue(step.f); }
+    else { st.level[step.f]--; st.cash[s] += houseCost(step.f) / 2; }
+    ev(st, { k: 'liq', s, f: step.f, what: step.t });
+  }
+}
+function pay(st, s, amt, to) {
+  if (amt <= 0 || st.out[s]) return true;
+  if (st.cash[s] < amt) raise(st, s, amt);
+  if (st.cash[s] >= amt) {
+    st.cash[s] -= amt;
+    if (to >= 0) st.cash[to] += amt;
+    return true;
+  }
+  bankrupt(st, s, to);
+  return false;
+}
+function bankrupt(st, s, to) {
+  const heir = to >= 0 && !st.out[to] ? to : -1;
+  ev(st, { k: 'bankrupt', s, to: heir });
+  for (let f = 0; f < N_FIELDS; f++) {
+    if (st.owner[f] !== s) continue;
+    st.level[f] = 0;
+    if (heir >= 0) st.owner[f] = heir;
+    else { st.owner[f] = -1; st.mort[f] = false; }
+  }
+  if (heir >= 0) { st.cash[heir] += st.cash[s]; st.free[heir] += st.free[s]; }
+  st.cash[s] = 0; st.free[s] = 0; st.out[s] = true; st.jail[s] = -1; st.skip[s] = false;
+}
+
+/* ---------- Ziehen und Landen ---------- */
+function afterLanding(st) { if (st.phase !== 'buy') st.phase = st.again ? 'roll' : 'act'; }
+
+function toJail(st, s) {
+  st.pos[s] = 8; st.jail[s] = 0; st.again = false; st.dbl = 0;
+  ev(st, { k: 'jail', s });
+}
+
+function moveBy(st, s, steps) {
+  const from = st.pos[s];
+  const to = (((from + steps) % N_FIELDS) + N_FIELDS) % N_FIELDS;
+  st.pos[s] = to;
+  ev(st, { k: 'move', s, from, to, steps });
+  if (steps > 0 && from + steps >= N_FIELDS) { st.cash[s] += PASS_BONUS; ev(st, { k: 'start', s, amt: PASS_BONUS }); }
+  land(st, s);
+}
+const moveTo = (st, s, to) => moveBy(st, s, (to - st.pos[s] + N_FIELDS) % N_FIELDS);
+
+function land(st, s) {
+  const f = st.pos[s], F = FIELDS[f];
+  if (isProp(f)) {
+    const o = st.owner[f];
+    if (o < 0) { st.phase = 'buy'; return; }
+    if (o !== s && !st.mort[f] && !st.out[o]) {
+      const amt = rentOf(st, f, st.dsum);
+      ev(st, { k: 'rent', s, to: o, f, amt });
+      pay(st, s, amt, o);
+    }
+  } else if (F.t === 'card') { drawCard(st, s); return; }
+  else if (F.t === 'tax') {
+    const amt = Math.max(50, Math.ceil(st.cash[s] / 100) * 10);
+    ev(st, { k: 'tax', s, amt });
+    pay(st, s, amt, -1);
+  } else if (F.t === 'gojail') toJail(st, s);
+  afterLanding(st);
+}
+
+function drawCard(st, s) {
+  const id = st.deck[st.di++];
+  if (st.di >= st.deck.length) { st.deck = shuffled(CARDS.length); st.di = 0; }
+  const C = CARDS[id];
+  ev(st, { k: 'card', s, c: id });
+  if (C.to !== undefined) { moveTo(st, s, C.to); return; }
+  if (C.next) {
+    let f = st.pos[s];
+    do f = (f + 1) % N_FIELDS; while (FIELDS[f].t !== C.next);
+    moveTo(st, s, f);
+    return;
+  }
+  if (C.back) { moveBy(st, s, -C.back); return; }
+  if (C.get) st.cash[s] += C.get;
+  else if (C.pay) pay(st, s, C.pay, -1);
+  else if (C.jail) toJail(st, s);
+  else if (C.free) st.free[s]++;
+  else if (C.collect) {
+    aliveSeats(st).filter(o => o !== s).forEach(o => { ev(st, { k: 'pay', s: o, to: s, amt: C.collect }); pay(st, o, C.collect, s); });
+  } else if (C.payAll) {
+    for (const o of aliveSeats(st).filter(x => x !== s)) {
+      if (st.out[s]) break;
+      ev(st, { k: 'pay', s, to: o, amt: C.payAll });
+      pay(st, s, C.payAll, o);
+    }
+  } else if (C.repair) {
+    const amt = owned(st, s).reduce((sum, f) => sum + (st.level[f] === MAX_LEVEL ? 100 : st.level[f] * 25), 0);
+    if (amt > 0) { ev(st, { k: 'tax', s, amt, why: 'für Reparaturen' }); pay(st, s, amt, -1); }
+  } else if (C.perField) {
+    const amt = owned(st, s).length * C.perField;
+    if (amt > 0) { ev(st, { k: 'tax', s, amt, why: 'Steuern' }); pay(st, s, amt, -1); }
+  } else if (C.skip) st.skip[s] = true;
+  afterLanding(st);
+}
+
+function doRoll(st, s) {
+  const a = die(), b = die(), pasch = a === b;
+  st.dice = [a, b];
+  st.dsum = a + b;
+  st.rolls++;
+  ev(st, { k: 'roll', s, d: [a, b], jail: st.jail[s] >= 0 });
+  if (st.jail[s] >= 0) {
+    if (pasch) {
+      st.jail[s] = -1; st.again = false;
+      ev(st, { k: 'jailfree', s });
+      moveBy(st, s, a + b);
+      return;
+    }
+    st.jail[s]++;
+    if (st.jail[s] < 3) { ev(st, { k: 'jailstay', s }); st.phase = 'act'; return; }
+    ev(st, { k: 'jailpay', s, amt: BAIL });
+    if (!pay(st, s, BAIL, -1)) { st.phase = 'act'; return; }
+    st.jail[s] = -1; st.again = false;
+    moveBy(st, s, a + b);
+    return;
+  }
+  if (pasch) {
+    st.dbl++;
+    if (st.dbl >= 3) { ev(st, { k: 'triple', s }); toJail(st, s); st.phase = 'act'; return; }
+    st.again = true;
+  } else st.again = false;
+  moveBy(st, s, a + b);
+}
+
+function nextTurn(st) {
+  st.dbl = 0; st.again = false; st.offers = 0; st.trade = null;
+  let s = st.turn;
+  for (let k = 0; k < st.n * 2; k++) {
+    const nx = (s + 1) % st.n;
+    if (nx <= s) st.round++;
+    s = nx;
+    if (st.out[s]) continue;
+    if (st.skip[s]) { st.skip[s] = false; ev(st, { k: 'skip', s }); continue; }
+    break;
+  }
+  st.turn = s;
+  st.phase = 'roll';
+  if (st.limit && st.round > st.limit) { st.phase = 'over'; ev(st, { k: 'over' }); }
+}
+
+const tradeKey = T => `${T.from}>${T.to}:${T.get.slice().sort((a, b) => a - b).join(',')}`;
+
+/* ---------- Spielregeln ---------- */
+const engine = {
+  init(n, opts = {}) {
+    const limit = Math.max(0, parseInt(opts.dauer, 10) || 0);
+    return {
+      n, turn: 0, phase: 'roll', round: 1, limit,
+      cash: Array(n).fill(START_CASH), pos: Array(n).fill(0), out: Array(n).fill(false),
+      jail: Array(n).fill(-1), free: Array(n).fill(0), skip: Array(n).fill(false),
+      owner: FIELDS.map((_, f) => (isProp(f) ? -1 : null)), level: FIELDS.map(() => 0), mort: FIELDS.map(() => false),
+      dice: [0, 0], dsum: 0, dbl: 0, again: false, rolls: 0,
+      deck: shuffled(CARDS.length), di: 0,
+      trade: null, offers: 0, tried: [],
+      ev: [], hist: [], moves: 0,
+    };
+  },
+
+  valid(st, seat, m) {
+    if (!m || typeof m !== 'object' || st.phase === 'over' || seat !== st.turn || st.out[seat]) return false;
+    const ph = st.phase;
+    const manage = ph === 'roll' || ph === 'act' || ph === 'buy';
+    switch (m.t) {
+      case 'roll': return ph === 'roll';
+      case 'bail': return ph === 'roll' && st.jail[seat] >= 0 && st.cash[seat] >= BAIL;
+      case 'card': return ph === 'roll' && st.jail[seat] >= 0 && st.free[seat] > 0;
+      case 'buy': return ph === 'buy' && st.cash[seat] >= FIELDS[st.pos[seat]].p;
+      case 'pass': return ph === 'buy';
+      case 'end': return ph === 'act';
+      case 'build': return manage && canBuild(st, seat, m.f);
+      case 'sell': return manage && canSell(st, seat, m.f);
+      case 'mort': return manage && canMort(st, seat, m.f);
+      case 'unmort': return manage && canUnmort(st, seat, m.f);
+      case 'offer': return (ph === 'roll' || ph === 'act') && st.offers < 3 && offerOk(st, seat, m);
+      case 'accept': return ph === 'trade' && !!st.trade && st.trade.to === seat && offerOk(st, st.trade.from, Object.assign({}, st.trade));
+      case 'decline': return ph === 'trade' && !!st.trade && st.trade.to === seat;
+      default: return false;
+    }
+  },
+
+  apply(st0, m) {
+    const st = clone(st0);
+    st.ev = [];
+    const s = st.turn;
+    switch (m.t) {
+      case 'roll': doRoll(st, s); break;
+      case 'bail': pay(st, s, BAIL, -1); st.jail[s] = -1; ev(st, { k: 'bail', s, amt: BAIL }); break;
+      case 'card': st.free[s]--; st.jail[s] = -1; ev(st, { k: 'freecard', s }); break;
+      case 'buy': {
+        const f = st.pos[s];
+        st.cash[s] -= FIELDS[f].p;
+        st.owner[f] = s;
+        ev(st, { k: 'buy', s, f, amt: FIELDS[f].p });
+        st.phase = 'land'; afterLanding(st);
+        break;
+      }
+      case 'pass': ev(st, { k: 'nobuy', s, f: st.pos[s] }); st.phase = 'land'; afterLanding(st); break;
+      case 'build': st.cash[s] -= houseCost(m.f); st.level[m.f]++; ev(st, { k: 'build', s, f: m.f, l: st.level[m.f] }); break;
+      case 'sell': st.level[m.f]--; st.cash[s] += houseCost(m.f) / 2; ev(st, { k: 'sell', s, f: m.f, l: st.level[m.f] }); break;
+      case 'mort': st.mort[m.f] = true; st.cash[s] += mortValue(m.f); ev(st, { k: 'mort', s, f: m.f, amt: mortValue(m.f) }); break;
+      case 'unmort': st.cash[s] -= unmortCost(m.f); st.mort[m.f] = false; ev(st, { k: 'unmort', s, f: m.f, amt: unmortCost(m.f) }); break;
+      case 'offer':
+        st.trade = { from: s, to: m.to, give: m.give.slice(), get: m.get.slice(), gc: m.gc, wc: m.wc, ret: st.phase };
+        st.phase = 'trade'; st.turn = m.to; st.offers++;
+        ev(st, { k: 'offer', s, to: m.to, T: Object.assign({}, st.trade) });
+        break;
+      case 'accept': {
+        const T = st.trade;
+        T.give.forEach(f => { st.owner[f] = T.to; });
+        T.get.forEach(f => { st.owner[f] = T.from; });
+        st.cash[T.from] += T.wc - T.gc;
+        st.cash[T.to] += T.gc - T.wc;
+        ev(st, { k: 'accept', s: T.to, to: T.from, T });
+        st.turn = T.from; st.phase = T.ret; st.trade = null;
+        break;
+      }
+      case 'decline': {
+        const T = st.trade;
+        ev(st, { k: 'decline', s: T.to, to: T.from });
+        st.tried.push({ key: tradeKey(T), r: st.round });
+        if (st.tried.length > 16) st.tried.shift();
+        st.turn = T.from; st.phase = T.ret; st.trade = null;
+        break;
+      }
+      case 'end': nextTurn(st); break;
+    }
+    if (st.phase !== 'over' && st.phase !== 'trade' && st.out[st.turn]) nextTurn(st);
+    if (aliveSeats(st).length <= 1) st.phase = 'over';
+    st.moves++;
+    if (st.ev.length) { st.hist.push(st.ev); if (st.hist.length > 6) st.hist.shift(); }
+    return st;
+  },
+
+  result(st) {
+    const alive = aliveSeats(st);
+    if (alive.length <= 1) return { winners: alive, text: 'Alle anderen sind pleite.' };
+    if (st.phase !== 'over') return null;
+    const w = alive.map(s => worth(st, s));
+    const max = Math.max(...w);
+    return { winners: alive.filter((_, i) => w[i] === max), text: `${st.limit} Runden sind gespielt – es zählt das Vermögen (${fmt(max)}).` };
+  },
+
+  ai(st, seat, level) {
+    const m = aiMove(st, seat, level);
+    // Erst warten, bis die Figur gezogen ist und der Brief gelesen werden konnte
+    let wait = 0;
+    (st.ev || []).forEach(e => {
+      if (e.k === 'move') wait += Math.min(Math.abs(e.steps), 14) * STEP_MS + 150;
+      if (e.k === 'card') wait += 1500;
+      if (e.k === 'jail' || e.k === 'offer' || e.k === 'accept') wait += 500;
+    });
+    wait = Math.min(wait, 4000);
+    return wait ? new Promise(res => setTimeout(() => res(m), wait)) : m;
+  },
+};
+
+/* ---------- Computer ---------- */
+// Grobe Stärke einer Stellung: Bargeld + Felder, ganze Gruppen zählen deutlich mehr
+function score(st, s) {
+  let v = st.cash[s];
+  owned(st, s).forEach(f => {
+    const F = FIELDS[f];
+    let x = F.p * (st.mort[f] ? 0.5 : 1);
+    if (F.t === 'town') {
+      if (groupComplete(st, s, F.g)) x *= 2.5;
+      else if (GROUP_FIELDS[F.g].filter(i => st.owner[i] === s).length >= 2) x *= 1.3;
+      x += st.level[f] * houseCost(f);
+    } else if (F.t === 'route') x *= 1 + 0.3 * (countType(st, s, 'route') - 1);
+    else if (countType(st, s, 'work') === 2) x *= 1.6;
+    v += x;
+  });
+  return v;
+}
+function simTrade(st, T) {
+  const c = clone(st);
+  T.give.forEach(f => { c.owner[f] = T.to; });
+  T.get.forEach(f => { c.owner[f] = T.from; });
+  c.cash[T.from] += T.wc - T.gc;
+  c.cash[T.to] += T.gc - T.wc;
+  return c;
+}
+// Wie gut ist ein Handel für „me“? Der Gewinn des anderen zählt dagegen (Faktor k)
+function tradeValue(st, T, me, other, k) {
+  const after = simTrade(st, T);
+  return (score(after, me) - score(st, me)) - k * (score(after, other) - score(st, other));
+}
+function oppK(st, level) {
+  const k = { leicht: 0.15, normal: 0.5, schwer: 0.7 }[level] || 0.5;
+  return Math.min(1, aliveSeats(st).length === 2 ? k * 1.3 : k);
+}
+function aiAccepts(st, level) {
+  const T = st.trade;
+  const v = tradeValue(st, T, T.to, T.from, oppK(st, level));
+  if (level === 'leicht') return v > -40 && Math.random() < 0.85;
+  return v > (level === 'schwer' ? 30 : 10);
+}
+
+function maxOppRent(st, s) {
+  let max = 0;
+  for (let f = 0; f < N_FIELDS; f++) {
+    const o = st.owner[f];
+    if (o !== null && o >= 0 && o !== s && !st.out[o]) max = Math.max(max, rentOf(st, f, 8));
+  }
+  return max;
+}
+function aiReserve(st, s, level) {
+  const base = { leicht: 60, normal: 150, schwer: 100 }[level] || 150;
+  const f = { leicht: 0, normal: 0.25, schwer: 0.45 }[level] || 0.25;
+  return base + Math.min(500, f * maxOppRent(st, s));
+}
+
+function completesFor(st, s, f) {
+  const F = FIELDS[f];
+  if (F.t === 'town') return GROUP_FIELDS[F.g].every(i => i === f || st.owner[i] === s);
+  return countType(st, s, F.t) >= 1;
+}
+function blocksOther(st, s, f) {
+  const F = FIELDS[f];
+  if (F.t !== 'town') return false;
+  const others = GROUP_FIELDS[F.g].filter(i => i !== f).map(i => st.owner[i]);
+  return others[0] >= 0 && others[0] !== s && others.every(o => o === others[0]);
+}
+
+function aiMoveMortgage(st, s, need, keepGroup) {
+  const cands = owned(st, s).filter(f => canMort(st, s, f) && FIELDS[f].g !== keepGroup &&
+    (FIELDS[f].t !== 'town' || !groupComplete(st, s, FIELDS[f].g)));
+  if (cands.reduce((sum, f) => sum + mortValue(f), 0) < need) return null;
+  return { t: 'mort', f: minBy(cands, f => FIELDS[f].p) };
+}
+
+function aiBuy(st, s, level, res) {
+  const f = st.pos[s], price = FIELDS[f].p, cash = st.cash[s];
+  const strategic = completesFor(st, s, f) || (level === 'schwer' && blocksOther(st, s, f));
+  if (cash < price) {
+    if (level === 'schwer' && completesFor(st, s, f)) {
+      const m = aiMoveMortgage(st, s, price - cash, FIELDS[f].g);
+      if (m) return m;
+    }
+    return { t: 'pass' };
+  }
+  if (level === 'leicht') return { t: cash - price >= 40 && Math.random() < 0.8 ? 'buy' : 'pass' };
+  if (strategic && cash >= price) return { t: 'buy' };
+  const early = st.owner.filter(o => o === -1).length > 12;
+  if (cash - price >= res || (early && cash - price >= res * 0.6)) return { t: 'buy' };
+  return { t: 'pass' };
+}
+
+function aiOffer(st, s, level, res) {
+  const k = oppK(st, level);
+  const recent = key => st.tried.some(t => t.key === key && st.round - t.r < 4);
+  let best = null;
+  Object.keys(GROUP_FIELDS).forEach(g => {
+    const fs = GROUP_FIELDS[g];
+    const missing = fs.filter(f => st.owner[f] !== s);
+    if (missing.length !== 1 || missing.length === fs.length) return;
+    const f = missing[0], o = st.owner[f];
+    if (o < 0 || st.out[o] || !tradeable(st, f)) return;
+    const cands = [];
+    // Tausch: ein eigenes Feld, das dem anderen seine Gruppe vervollständigt
+    owned(st, s).forEach(h => {
+      if (!tradeable(st, h) || FIELDS[h].g === g || FIELDS[h].t !== 'town') return;
+      if (!GROUP_FIELDS[FIELDS[h].g].every(i => i === h || st.owner[i] === o)) return;
+      const diff = Math.round((FIELDS[f].p - FIELDS[h].p) / 10) * 10;
+      cands.push({ to: o, give: [h], get: [f], gc: Math.max(0, diff), wc: Math.max(0, -diff) });
+    });
+    // Geld
+    (level === 'schwer' ? [1.4, 1.8, 2.3, 2.8] : [1.6, 2.2, 2.8]).forEach(mult => {
+      const gc = Math.round(FIELDS[f].p * mult / 10) * 10;
+      if (st.cash[s] - gc >= res * 0.6) cands.push({ to: o, give: [], get: [f], gc, wc: 0 });
+    });
+    cands.forEach(c => {
+      c.from = s;
+      if (c.gc > st.cash[s] || c.wc > st.cash[o] || recent(tradeKey(c))) return;
+      const mine = tradeValue(st, c, s, o, k);
+      if (mine <= 40) return;
+      // Nur Angebote, die auch für den anderen vernünftig sind – sonst lohnt das Fragen nicht
+      if (tradeValue(st, c, o, s, 0.5) <= 10) return;
+      if (!best || mine > best.v) best = { v: mine, c };
+    });
+  });
+  if (!best) return null;
+  const c = best.c;
+  return { t: 'offer', to: c.to, give: c.give, get: c.get, gc: c.gc, wc: c.wc };
+}
+
+function aiManage(st, s, level, res) {
+  if (level !== 'leicht') {
+    const mort = owned(st, s).filter(f => st.mort[f]).sort((a, b) => {
+      const ca = FIELDS[a].t === 'town' && groupComplete(st, s, FIELDS[a].g) ? 0 : 1;
+      const cb = FIELDS[b].t === 'town' && groupComplete(st, s, FIELDS[b].g) ? 0 : 1;
+      return ca - cb || unmortCost(a) - unmortCost(b);
+    });
+    for (const f of mort) if (st.cash[s] - unmortCost(f) >= res * 2.5) return { t: 'unmort', f };
+  }
+  const buildable = owned(st, s).filter(f => canBuild(st, s, f))
+    .sort((a, b) => (FIELDS[b].r / houseCost(b)) - (FIELDS[a].r / houseCost(a)) || st.level[a] - st.level[b]);
+  const keep = level === 'leicht' ? res * 2 : res;
+  for (const f of buildable) {
+    if (level === 'leicht' && Math.random() < 0.5) break;
+    if (st.cash[s] - houseCost(f) >= keep) return { t: 'build', f };
+  }
+  if (level !== 'leicht' && st.offers === 0 && Math.random() < (level === 'schwer' ? 0.8 : 0.5)) {
+    const o = aiOffer(st, s, level, res);
+    if (o && offerOk(st, s, o)) return o;
+  }
+  return null;
+}
+
+function aiMove(st, s, level) {
+  const ph = st.phase;
+  if (ph === 'trade') return { t: aiAccepts(st, level) ? 'accept' : 'decline' };
+  const res = aiReserve(st, s, level);
+  if (ph === 'buy') return aiBuy(st, s, level, res);
+  const m = aiManage(st, s, level, res);
+  if (m) return m;
+  if (ph === 'roll') {
+    if (st.jail[s] >= 0) {
+      if (st.free[s] > 0) return { t: 'card' };
+      const freeProps = st.owner.filter(o => o === -1).length;
+      if (level !== 'leicht' && freeProps >= 6 && st.cash[s] >= BAIL + res) return { t: 'bail' };
+    }
+    return { t: 'roll' };
+  }
+  return { t: 'end' };
+}
+
+/* ---------- Texte ---------- */
+const V = (who, du, er) => (who === 'Du' ? `Du ${du}` : `${who} ${er}`);
+const dat = (nameOf, s) => { const n = nameOf(s); return n === 'Du' ? 'dir' : n; };
+const akk = (nameOf, s) => { const n = nameOf(s); return n === 'Du' ? 'dich' : n; };
+const levelText = l => (l >= MAX_LEVEL ? 'eine Burg' : l === 1 ? '1 Haus' : `${l} Häuser`);
+function tradeSide(fields, cash) {
+  const parts = fields.map(f => FIELDS[f].name);
+  if (cash > 0) parts.push(fmt(cash));
+  return parts.join(', ') || 'nichts';
+}
+function tradeText(T, nameOf) {
+  const who = nameOf(T.from);
+  return V(who, 'gibst', 'gibt') + ` ${tradeSide(T.give, T.gc)} und ${who === 'Du' ? 'bekommst' : 'bekommt'} ${tradeSide(T.get, T.wc)}`;
+}
+
+function describeEvents(evs, nameOf) {
+  const out = [];
+  const liq = {};
+  for (let i = 0; i < evs.length; i++) {
+    const e = evs[i];
+    const who = e.s !== undefined ? nameOf(e.s) : '';
+    switch (e.k) {
+      case 'roll': {
+        let t = V(who, 'würfelst', 'würfelt') + ` ${e.d[0]} + ${e.d[1]}` + (e.d[0] === e.d[1] ? ' (Pasch)' : '');
+        const nx = evs[i + 1];
+        if (nx && nx.k === 'move' && nx.s === e.s) { t += ` → ${FIELDS[nx.to].name}${FIELDS[nx.to].t === 'jail' ? ' (zu Besuch)' : ''}`; i++; }
+        out.push(t + '.');
+        break;
+      }
+      case 'move': out.push(V(who, 'ziehst', 'zieht') + ` nach ${FIELDS[e.to].name}.`); break;
+      case 'start': out.push(`+${fmt(e.amt)} Marktgeld.`); break;
+      case 'buy': out.push(V(who, 'kaufst', 'kauft') + ` ${FIELDS[e.f].name} für ${fmt(e.amt)}.`); break;
+      case 'nobuy': out.push(V(who, 'kaufst', 'kauft') + ` ${FIELDS[e.f].name} nicht.`); break;
+      case 'rent': out.push(V(who, 'zahlst', 'zahlt') + ` ${dat(nameOf, e.to)} ${fmt(e.amt)} Miete.`); break;
+      case 'tax': out.push(V(who, 'zahlst', 'zahlt') + ` ${fmt(e.amt)} ${e.why || 'Zehnt'}.`); break;
+      case 'card': out.push(`Botenbrief an ${akk(nameOf, e.s)}: „${CARDS[e.c].text}“`); break;
+      case 'triple': out.push('Dritter Pasch in Folge!'); break;
+      case 'jail': out.push(V(who, 'musst', 'muss') + ' in den Kerker.'); break;
+      case 'jailstay': out.push(V(who, 'bleibst', 'bleibt') + ' im Kerker.'); break;
+      case 'jailfree': out.push('Pasch – raus aus dem Kerker!'); break;
+      case 'jailpay': out.push(V(who, 'zahlst', 'zahlt') + ` ${fmt(e.amt)} und ${who === 'Du' ? 'kommst' : 'kommt'} frei.`); break;
+      case 'bail': out.push(V(who, 'kaufst dich', 'kauft sich') + ` für ${fmt(e.amt)} frei.`); break;
+      case 'freecard': out.push(V(who, 'nutzt', 'nutzt') + ' einen Freibrief.'); break;
+      case 'build': out.push(V(who, 'baust', 'baut') + ` in ${FIELDS[e.f].name} – jetzt ${levelText(e.l)}.`); break;
+      case 'sell': out.push(V(who, 'reißt', 'reißt') + ` ein Gebäude in ${FIELDS[e.f].name} ab.`); break;
+      case 'mort': out.push(V(who, 'verpfändest', 'verpfändet') + ` ${FIELDS[e.f].name} (+${fmt(e.amt)}).`); break;
+      case 'unmort': out.push(V(who, 'löst', 'löst') + ` ${FIELDS[e.f].name} ein (−${fmt(e.amt)}).`); break;
+      case 'liq': {
+        const L = liq[e.s] = liq[e.s] || { sell: 0, mort: 0, at: out.length };
+        if (L.at === out.length) out.push('');
+        L[e.what]++;
+        const parts = [];
+        if (L.sell) parts.push(L.sell === 1 ? 'ein Gebäude verkaufen' : `${L.sell} Gebäude verkaufen`);
+        if (L.mort) parts.push(L.mort === 1 ? 'ein Feld verpfänden' : `${L.mort} Felder verpfänden`);
+        out[L.at] = V(who, 'musst', 'muss') + ` ${parts.join(' und ')}.`;
+        break;
+      }
+      case 'bankrupt': out.push(V(who, 'bist', 'ist') + ' pleite!' + (e.to >= 0 ? ` Alles geht an ${akk(nameOf, e.to)}.` : '')); break;
+      case 'offer': out.push(V(who, 'machst', 'macht') + ` ${dat(nameOf, e.to)} ein Angebot.`); break;
+      case 'accept': out.push(V(who, 'nimmst', 'nimmt') + ` das Angebot an: ${tradeText(e.T, nameOf)}.`); break;
+      case 'decline': out.push(V(who, 'lehnst', 'lehnt') + ' das Angebot ab.'); break;
+      case 'pay': out.push(V(who, 'zahlst', 'zahlt') + ` ${dat(nameOf, e.to)} ${fmt(e.amt)}.`); break;
+      case 'skip': out.push(V(who, 'setzt', 'setzt') + ' diesmal aus.'); break;
+      case 'over': out.push('Die letzte Runde ist gespielt.'); break;
+      default: break;
+    }
+  }
+  return out.filter(Boolean).join(' ');
+}
+
+/* ---------- Darstellung ---------- */
+// Feld → Zeile/Spalte im 9×9-Raster (Start oben links, im Uhrzeigersinn)
+function cellRC(i) {
+  if (i <= 8) return [1, i + 1];
+  if (i <= 15) return [i - 7, 9];
+  if (i <= 24) return [9, 9 - (i - 16)];
+  return [9 - (i - 24), 1];
+}
+const sideOf = i => (i % 8 === 0 ? 'corner' : i < 8 ? 'top' : i < 16 ? 'right' : i < 24 ? 'bottom' : 'left');
+const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+const SLOTS = [[-0.27, -0.17], [0.27, -0.17], [-0.27, 0.2], [0.27, 0.2], [0, -0.17], [0, 0.2]];
+
+const view = (() => {
+  let ctx, root, board, roundEl, diceEl, letterEl, logEl, tokensEl, actions, info;
+  const cells = [];
+  let tokenEls = [], timers = [];
+  let current = null, prev = null, sel = -1;
+  const T = { dlg: null, partner: -1, give: new Set(), get: new Set() };
+
+  function make(tag, cls, html) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (html !== undefined) e.innerHTML = html;
+    return e;
+  }
+  function button(label, onClick, cls = '', disabled = false) {
+    const b = make('button', `btn ${cls}`.trim());
+    b.type = 'button';
+    b.textContent = label;
+    b.disabled = disabled;
+    b.addEventListener('click', onClick);
+    return b;
+  }
+  const at = (ms, fn) => timers.push(setTimeout(fn, ms));
+  function stopAnims() { timers.forEach(clearTimeout); timers = []; }
+
+  function mount(host, c) {
+    ctx = c;
+    root = make('div', 'hh');
+    board = make('div', 'board');
+    FIELDS.forEach((F, i) => {
+      const side = sideOf(i);
+      const b = make('button', `cell t-${F.t} ${side}`);
+      b.type = 'button';
+      const [r, col] = cellRC(i);
+      b.style.gridArea = `${r} / ${col}`;
+      if (F.g) b.style.setProperty('--gc', GROUPS[F.g].color);
+      // feste Texte aus dem Spiel selbst, keine Eingaben
+      b.innerHTML = `<i class="strip"></i><span class="ic">${F.icon || ''}</span><span class="nm">${F.hy}</span><span class="pr">${F.p || ''}</span><span class="bld"></span>`;
+      b.setAttribute('aria-label', F.name);
+      b.addEventListener('click', () => { sel = i; paintSel(); renderInfo(); });
+      board.appendChild(b);
+      cells.push({ b, bld: b.querySelector('.bld') });
+    });
+    const mid = make('div', 'mid');
+    roundEl = make('div', 'round');
+    diceEl = make('div', 'dice');
+    [0, 1].forEach(() => {
+      const d = make('span', 'die blank');
+      for (let k = 0; k < 9; k++) d.appendChild(make('i'));
+      diceEl.appendChild(d);
+    });
+    letterEl = make('div', 'letter');
+    letterEl.hidden = true;
+    logEl = make('ol', 'log');
+    mid.append(roundEl, diceEl, letterEl, logEl);
+    board.appendChild(mid);
+    tokensEl = make('div', 'tokens');
+    board.appendChild(tokensEl);
+    actions = make('div', 'hh-actions');
+    info = make('div', 'hh-info');
+    root.append(board, actions, info);
+    host.appendChild(root);
+    buildTradeDialog(host);
+  }
+
+  function reset() {
+    stopAnims();
+    prev = null; current = null; sel = -1;
+    tokenEls.forEach(t => t.remove());
+    tokenEls = [];
+    if (T.dlg && T.dlg.open) T.dlg.close();
+  }
+
+  /* --- Figuren --- */
+  function tokenXY(s, f) {
+    const [r, c] = cellRC(f);
+    const [dx, dy] = SLOTS[s % SLOTS.length];
+    return [((c - 0.5 + dx) / 9) * 100, ((r - 0.5 + dy) / 9) * 100];
+  }
+  function place(s, f) {
+    const t = tokenEls[s];
+    if (!t) return;
+    const [x, y] = tokenXY(s, f);
+    t.style.left = `${x}%`;
+    t.style.top = `${y}%`;
+  }
+  function buildTokens(st) {
+    tokenEls.forEach(t => t.remove());
+    tokenEls = [];
+    for (let s = 0; s < st.n; s++) {
+      const t = make('div', 'token');
+      t.style.setProperty('--pc', ctx.colors[s % ctx.colors.length]);
+      tokensEl.appendChild(t);
+      tokenEls.push(t);
+      place(s, st.pos[s]);
+    }
+  }
+  function floatText(f, text, plus, delay) {
+    at(delay, () => {
+      const [r, c] = cellRC(f);
+      const e = make('span', `float ${plus ? 'plus' : 'minus'}`);
+      e.textContent = text;
+      e.style.left = `${((c - 0.5) / 9) * 100}%`;
+      e.style.top = `${((r - 0.5) / 9) * 100}%`;
+      tokensEl.appendChild(e);
+      setTimeout(() => e.remove(), 1500);
+    });
+  }
+  // Züge der letzten Aktion Feld für Feld nachziehen
+  function animate(old, st) {
+    stopAnims();
+    tokensEl.querySelectorAll('.float').forEach(e => e.remove());
+    const evs = st.ev || [];
+    const movers = new Set(evs.filter(e => e.k === 'move' || e.k === 'jail').map(e => e.s));
+    for (let s = 0; s < st.n; s++) if (!movers.has(s) || !old || ctx.reduced) place(s, st.pos[s]);
+    let t = 0;
+    if (old && !ctx.reduced) {
+      evs.forEach(e => {
+        if (e.k === 'jail') { at(t, () => place(e.s, 8)); t += 300; return; }
+        if (e.k !== 'move') return;
+        const dir = e.steps < 0 ? -1 : 1;
+        let f = e.from;
+        for (let k = 0; k < Math.abs(e.steps); k++) {
+          f = (f + dir + N_FIELDS) % N_FIELDS;
+          const ff = f;
+          at(t, () => place(e.s, ff));
+          t += STEP_MS;
+        }
+        t += 150;
+      });
+      at(t, () => { for (let s = 0; s < st.n; s++) place(s, st.pos[s]); });
+    }
+    // Geldbewegungen kurz am Feld zeigen
+    let pos = old ? old.pos.slice() : st.pos.slice();
+    evs.forEach(e => {
+      if (e.k === 'move') pos[e.s] = e.to;
+      if (e.k === 'jail') pos[e.s] = 8;
+      if (e.k === 'start') floatText(pos[e.s], `+${e.amt}`, true, t);
+      if (e.k === 'rent' || e.k === 'tax') floatText(pos[e.s], `−${e.amt}`, false, t);
+      if (e.k === 'buy') floatText(e.f, `−${e.amt}`, false, 0);
+    });
+    return t;
+  }
+
+  /* --- Würfel --- */
+  function paintDice(st, roll) {
+    [...diceEl.children].forEach((d, k) => {
+      const v = st.dice[k];
+      d.classList.toggle('blank', !v);
+      [...d.children].forEach((p, i) => p.classList.toggle('on', Boolean(v) && PIPS[v].includes(i)));
+    });
+    if (roll && !ctx.reduced) {
+      diceEl.classList.remove('roll');
+      void diceEl.offsetWidth;
+      diceEl.classList.add('roll');
+    }
+  }
+
+  /* --- Felder --- */
+  function paintCells(st) {
+    FIELDS.forEach((F, f) => {
+      const { b, bld } = cells[f];
+      const o = st.owner[f];
+      const ownedNow = o !== null && o >= 0;
+      b.classList.toggle('owned', ownedNow);
+      b.classList.toggle('mort', ownedNow && st.mort[f]);
+      if (ownedNow) b.style.setProperty('--oc', ctx.colors[o % ctx.colors.length]);
+      const l = st.level[f];
+      const want = l >= MAX_LEVEL ? 'B' : String(l);
+      if (bld.dataset.l !== want) {
+        bld.dataset.l = want;
+        bld.innerHTML = l >= MAX_LEVEL ? '<i class="burg"></i>' : '<i></i>'.repeat(l);
+      }
+    });
+    paintSel();
+  }
+  function paintSel() { cells.forEach(({ b }, f) => b.classList.toggle('sel', f === sel)); }
+
+  /* --- Mitte: Runde, Würfel, Brief, Verlauf --- */
+  function paintMid(st, c) {
+    roundEl.textContent = st.limit ? `Runde ${Math.min(st.round, st.limit)} von ${st.limit}` : `Runde ${st.round}`;
+    const card = (st.ev || []).find(e => e.k === 'card');
+    letterEl.hidden = !card;
+    if (card) {
+      letterEl.innerHTML = '';
+      const h = make('b');
+      h.textContent = `Botenbrief für ${c.nameOf(card.s) === 'Du' ? 'dich' : c.nameOf(card.s)}`;
+      const p = make('span');
+      p.textContent = CARDS[card.c].text;
+      letterEl.append(h, p);
+    }
+    logEl.innerHTML = '';
+    logEl.classList.toggle('final', Boolean(c.over));
+    if (c.over) {
+      // Endstand: Vermögen aller Spieler, Pleite ganz unten
+      const order = Array.from({ length: st.n }, (_, s) => s)
+        .sort((a, b) => (st.out[a] - st.out[b]) || worth(st, b) - worth(st, a));
+      const h = make('li', 'head');
+      h.textContent = 'Endstand – Vermögen';
+      logEl.appendChild(h);
+      order.forEach(s => {
+        const li = make('li');
+        const dot = make('i');
+        dot.style.setProperty('--pc', ctx.colors[s % ctx.colors.length]);
+        const nm = make('span');
+        nm.textContent = c.nameOf(s);
+        const val = make('b');
+        val.textContent = st.out[s] ? 'pleite' : fmt(worth(st, s));
+        li.append(dot, nm, val);
+        logEl.appendChild(li);
+      });
+      return;
+    }
+    st.hist.slice(-4).reverse().forEach(evs => {
+      const text = describeEvents(evs, c.nameOf);
+      if (!text) return;
+      const li = make('li');
+      const s = evs.find(e => e.s !== undefined);
+      if (s) { const dot = make('i'); dot.style.setProperty('--pc', ctx.colors[s.s % ctx.colors.length]); li.appendChild(dot); }
+      li.appendChild(document.createTextNode(text));
+      logEl.appendChild(li);
+    });
+  }
+
+  /* --- Knöpfe unter dem Brett --- */
+  function renderActions(st, c) {
+    actions.innerHTML = '';
+    if (c.over || st.phase === 'over') return;
+    const s = st.turn;
+    if (!c.canMove) {
+      const p = make('p', 'note');
+      if (st.phase === 'trade' && st.trade && st.trade.from === c.me && ctx.nameOf) p.textContent = `Warte auf die Antwort von ${c.nameOf(st.trade.to)} …`;
+      else p.textContent = st.phase === 'trade' ? `${c.nameOf(st.trade.to)} prüft ein Angebot …` : `${c.nameOf(s)} ist am Zug.`;
+      actions.appendChild(p);
+      return;
+    }
+    if (st.phase === 'trade') {
+      const Tr = st.trade;
+      const box = make('div', 'offer-box');
+      const h = make('b');
+      h.textContent = `${c.nameOf(Tr.from)} bietet dir einen Handel an:`;
+      const a = make('div');
+      a.textContent = `Du bekommst: ${tradeSide(Tr.give, Tr.gc)}`;
+      const b = make('div');
+      b.textContent = `Du gibst: ${tradeSide(Tr.get, Tr.wc)}`;
+      box.append(h, a, b);
+      actions.append(box, button('Annehmen', () => c.canMove && ctx.move({ t: 'accept' }), 'primary', !engine.valid(st, s, { t: 'accept' })),
+        button('Ablehnen', () => ctx.move({ t: 'decline' })));
+      return;
+    }
+    const canTrade = st.offers < 3 && aliveSeats(st).length > 1 && FIELDS.some((_, f) => tradeable(st, f));
+    if (st.phase === 'roll') {
+      if (st.jail[s] >= 0) {
+        actions.append(button('Würfeln (Pasch?)', () => ctx.move({ t: 'roll' }), 'primary'),
+          button(`Freikaufen · ${BAIL} T`, () => ctx.move({ t: 'bail' }), '', st.cash[s] < BAIL));
+        if (st.free[s] > 0) actions.append(button('Freibrief nutzen', () => ctx.move({ t: 'card' })));
+      } else {
+        actions.append(button(st.dbl > 0 ? 'Nochmal würfeln' : 'Würfeln', () => ctx.move({ t: 'roll' }), 'primary'));
+      }
+      if (canTrade) actions.append(button('Handeln', () => openTrade()));
+    } else if (st.phase === 'buy') {
+      const F = FIELDS[st.pos[s]];
+      actions.append(button(`Kaufen · ${fmt(F.p)}`, () => ctx.move({ t: 'buy' }), 'primary', st.cash[s] < F.p),
+        button('Nicht kaufen', () => ctx.move({ t: 'pass' })));
+      if (st.cash[s] < F.p) {
+        const p = make('p', 'note');
+        p.textContent = 'Zu wenig Bargeld – tippe eines deiner Felder an, um es zu verpfänden, oder lass es.';
+        actions.appendChild(p);
+      }
+    } else if (st.phase === 'act') {
+      actions.append(button('Zug beenden', () => ctx.move({ t: 'end' }), 'primary'));
+      if (canTrade) actions.append(button('Handeln', () => openTrade()));
+    }
+  }
+
+  /* --- Feld-Details mit Verwalten --- */
+  function renderInfo() {
+    if (!current) return;
+    const { st, c } = current;
+    const f = sel >= 0 ? sel : st.pos[st.turn];
+    const F = FIELDS[f];
+    info.innerHTML = '';
+    const head = make('div', 'fi-head');
+    const sw = make('i', 'fi-color');
+    if (F.g) sw.style.setProperty('--gc', GROUPS[F.g].color);
+    else sw.classList.add('plain');
+    const tt = make('div');
+    const h = make('h3');
+    h.textContent = `${F.icon ? F.icon + ' ' : ''}${F.name}`;
+    const sub = make('small');
+    sub.textContent = F.t === 'town' ? `Stadt · ${GROUPS[F.g].name} (${GROUP_FIELDS[F.g].length})` : F.t === 'route' ? 'Handelsweg' : F.t === 'work' ? 'Betrieb' : 'Sonderfeld';
+    tt.append(h, sub);
+    head.append(sw, tt);
+    info.appendChild(head);
+
+    if (!isProp(f)) {
+      const p = make('p', 'fi-text');
+      p.textContent = F.text || '';
+      info.appendChild(p);
+      return;
+    }
+    const o = st.owner[f];
+    const own = make('div', 'fi-owner');
+    if (o < 0) own.textContent = `Frei – kostet ${fmt(F.p)}`;
+    else {
+      const dot = make('i');
+      dot.style.setProperty('--pc', ctx.colors[o % ctx.colors.length]);
+      const parts = [c.nameOf(o) === 'Du' ? 'Gehört dir' : `Gehört ${c.nameOf(o)}`];
+      if (F.t === 'town' && st.level[f] > 0) parts.push(levelText(st.level[f]));
+      if (st.mort[f]) parts.push('verpfändet – keine Miete');
+      own.append(dot, document.createTextNode(parts.join(' · ')));
+    }
+    info.appendChild(own);
+
+    // Mieten
+    const rent = make('div', 'rent');
+    const cellR = (label, val, now) => {
+      const sp = make('span', now ? 'now' : '');
+      sp.append(document.createTextNode(label), make('b'));
+      sp.lastChild.textContent = String(val);
+      rent.appendChild(sp);
+    };
+    if (F.t === 'town') {
+      const full = o >= 0 && groupComplete(st, o, F.g);
+      const l = st.level[f];
+      ['einzeln', 'Gruppe', '1 Haus', '2 H.', '3 H.', 'Burg'].forEach((label, k) => {
+        const now = o >= 0 && !st.mort[f] && (l > 0 ? k === l + 1 : k === (full ? 1 : 0));
+        cellR(label, F.r * RENT_MULT[k], now);
+      });
+      rent.classList.add('six');
+    } else if (F.t === 'route') {
+      const n = o >= 0 ? countType(st, o, 'route') : 0;
+      [1, 2, 3, 4].forEach(k => cellR(k === 1 ? '1 Weg' : `${k} Wege`, 25 * 2 ** (k - 1), !st.mort[f] && n === k));
+      rent.classList.add('four');
+    } else {
+      const n = o >= 0 ? countType(st, o, 'work') : 0;
+      cellR('1 Betrieb', 'Augen × 4', !st.mort[f] && n === 1);
+      cellR('beide', 'Augen × 10', !st.mort[f] && n === 2);
+      rent.classList.add('two');
+    }
+    info.appendChild(rent);
+    if (F.t === 'town') {
+      const p = make('p', 'fi-text');
+      p.textContent = `Haus oder Burg: je ${fmt(houseCost(f))} · Pfandwert ${fmt(mortValue(f))}`;
+      info.appendChild(p);
+    }
+
+    // Verwalten (eigene Felder, eigener Zug)
+    const s = st.turn;
+    const manage = c.canMove && s === c.me && ['roll', 'act', 'buy'].includes(st.phase);
+    const btns = make('div', 'fi-btns');
+    if (manage && o === s) {
+      if (canBuild(st, s, f)) btns.append(button(`${st.level[f] === MAX_LEVEL - 1 ? 'Burg bauen' : 'Haus bauen'} · ${fmt(houseCost(f))}`, () => ctx.move({ t: 'build', f }), 'primary'));
+      if (canSell(st, s, f)) btns.append(button(`Abreißen · +${fmt(houseCost(f) / 2)}`, () => ctx.move({ t: 'sell', f })));
+      if (canMort(st, s, f)) btns.append(button(`Verpfänden · +${fmt(mortValue(f))}`, () => ctx.move({ t: 'mort', f })));
+      if (st.mort[f]) btns.append(button(`Einlösen · ${fmt(unmortCost(f))}`, () => ctx.move({ t: 'unmort', f }), '', !canUnmort(st, s, f)));
+      if (F.t === 'town' && !groupComplete(st, s, F.g)) {
+        const p = make('p', 'fi-text');
+        p.textContent = 'Bauen kannst du, sobald dir alle Städte dieser Gruppe gehören.';
+        info.appendChild(p);
+      } else if (F.t === 'town' && !canBuild(st, s, f) && st.level[f] < MAX_LEVEL && !st.mort[f]) {
+        const p = make('p', 'fi-text');
+        p.textContent = GROUP_FIELDS[F.g].some(x => st.mort[x]) ? 'Löse erst alle Städte der Gruppe ein.'
+          : st.cash[s] < houseCost(f) ? 'Zu wenig Bargeld zum Bauen.' : 'Gebaut wird gleichmäßig – erst die anderen Städte der Gruppe.';
+        info.appendChild(p);
+      }
+    } else if (manage && o >= 0 && o !== s && !st.out[o] && st.phase !== 'buy' && st.offers < 3 && tradeable(st, f)) {
+      btns.append(button('Um dieses Feld handeln', () => openTrade(o, f)));
+    }
+    if (btns.children.length) info.appendChild(btns);
+  }
+
+  /* --- Handeln --- */
+  function buildTradeDialog(host) {
+    const d = make('dialog', 'dlg trade-dlg');
+    d.innerHTML = `<form method="dialog"><h2>Handeln</h2><div class="tr-partners"></div>
+      <div class="tr-cols"><section><h3>Du gibst</h3><div class="tr-fields give"></div>
+      <label class="tr-cash">+ Taler <input class="gc" type="number" min="0" step="10" inputmode="numeric" value="0"></label></section>
+      <section><h3>Du bekommst</h3><div class="tr-fields get"></div>
+      <label class="tr-cash">+ Taler <input class="wc" type="number" min="0" step="10" inputmode="numeric" value="0"></label></section></div>
+      <p class="tr-msg"></p>
+      <div class="row end"><button class="btn" value="cancel">Abbrechen</button><button class="btn primary tr-send" type="button">Anbieten</button></div></form>`;
+    host.appendChild(d);
+    T.dlg = d;
+    T.partners = d.querySelector('.tr-partners');
+    T.giveEl = d.querySelector('.tr-fields.give');
+    T.getEl = d.querySelector('.tr-fields.get');
+    T.gc = d.querySelector('.gc');
+    T.wc = d.querySelector('.wc');
+    T.msg = d.querySelector('.tr-msg');
+    d.querySelector('.tr-send').addEventListener('click', sendOffer);
+  }
+  function chip(f, on, onClick) {
+    const b = make('button', `tr-chip${on ? ' on' : ''}`);
+    b.type = 'button';
+    const i = make('i');
+    if (FIELDS[f].g) i.style.setProperty('--gc', GROUPS[FIELDS[f].g].color);
+    else i.classList.add('plain');
+    b.append(i, document.createTextNode(`${FIELDS[f].name} · ${FIELDS[f].p}${current.st.mort[f] ? ' (verpf.)' : ''}`));
+    b.addEventListener('click', onClick);
+    return b;
+  }
+  function paintTrade() {
+    const { st, c } = current;
+    const me = st.turn;
+    T.partners.innerHTML = '';
+    aliveSeats(st).filter(o => o !== me).forEach(o => {
+      const b = make('button', o === T.partner ? 'on' : '');
+      b.type = 'button';
+      b.style.setProperty('--pc', ctx.colors[o % ctx.colors.length]);
+      const dot = make('i');
+      b.append(dot, document.createTextNode(`${c.nameOf(o)} · ${fmt(st.cash[o])}`));
+      b.addEventListener('click', () => { T.partner = o; T.get.clear(); T.wc.value = '0'; paintTrade(); });
+      T.partners.appendChild(b);
+    });
+    const list = (el, seat, set) => {
+      el.innerHTML = '';
+      const fs = owned(st, seat).filter(f => tradeable(st, f));
+      if (!fs.length) { const p = make('span', 'tr-empty'); p.textContent = 'Keine handelbaren Felder.'; el.appendChild(p); return; }
+      fs.forEach(f => el.appendChild(chip(f, set.has(f), () => { if (set.has(f)) set.delete(f); else set.add(f); paintTrade(); })));
+    };
+    list(T.giveEl, me, T.give);
+    list(T.getEl, T.partner, T.get);
+    T.gc.max = String(st.cash[me]);
+    T.wc.max = String(st.cash[T.partner] || 0);
+    T.msg.textContent = '';
+  }
+  function openTrade(partner, field) {
+    if (!current) return;
+    const { st } = current;
+    const others = aliveSeats(st).filter(o => o !== st.turn);
+    if (!others.length) return;
+    T.partner = partner !== undefined ? partner : others.includes(T.partner) ? T.partner : others[0];
+    T.give.clear();
+    T.get.clear();
+    if (field !== undefined) T.get.add(field);
+    T.gc.value = '0';
+    T.wc.value = '0';
+    paintTrade();
+    if (!T.dlg.open) T.dlg.showModal();
+  }
+  function sendOffer() {
+    const { st } = current;
+    const num = el => Math.max(0, Math.round((parseInt(el.value, 10) || 0) / 10) * 10);
+    const m = { t: 'offer', to: T.partner, give: [...T.give], get: [...T.get], gc: num(T.gc), wc: num(T.wc) };
+    if (!m.give.length && !m.gc) { T.msg.textContent = 'Biete etwas an: ein Feld oder Taler.'; return; }
+    if (!m.get.length && !m.wc) { T.msg.textContent = 'Wähle aus, was du dafür bekommen möchtest.'; return; }
+    if (m.gc > st.cash[st.turn]) { T.msg.textContent = 'So viel Bargeld hast du nicht.'; return; }
+    if (m.wc > st.cash[T.partner]) { T.msg.textContent = `So viel Bargeld hat ${current.c.nameOf(T.partner)} nicht.`; return; }
+    if (!ctx.move(m)) { T.msg.textContent = 'Das Angebot geht so nicht.'; return; }
+    T.dlg.close();
+  }
+
+  /* --- Gesamt --- */
+  function render(st, c) {
+    const old = prev;
+    const changed = !old || old.moves !== st.moves || old.n !== st.n;
+    prev = st;
+    current = { st, c };
+    if (tokenEls.length !== st.n) buildTokens(st);
+    if (T.dlg && T.dlg.open && (!c.canMove || st.phase === 'trade')) T.dlg.close();
+    if (changed) {
+      const mover = (st.ev || []).filter(e => e.k === 'move' || e.k === 'jail').pop();
+      if (mover) sel = st.pos[mover.s];
+      else if (!old) sel = -1;
+      animate(old && old.n === st.n ? old : null, st);
+      paintDice(st, (st.ev || []).some(e => e.k === 'roll'));
+    }
+    tokenEls.forEach((t, s) => {
+      t.classList.toggle('out', st.out[s]);
+      t.classList.toggle('turn', s === st.turn && !c.over && st.phase !== 'over');
+    });
+    paintCells(st);
+    paintMid(st, c);
+    renderActions(st, c);
+    renderInfo();
+    if (T.dlg && T.dlg.open) paintTrade();
+  }
+
+  return { mount, render, reset };
+})();
+
+GameShell.start({
+  id: 'handelsherren',
+  title: 'Handelsherren',
+  protocol: 1,
+  engine,
+  view,
+  counts: [2, 3, 4, 5, 6],
+  modes: ['ai', 'local', 'online'],
+  fillAi: true,
+  aiDelay: 650,
+  settings: [{ id: 'dauer', label: 'Dauer', choices: [['15', '15 Runden'], ['30', '30 Runden'], ['0', 'Bis Pleite']], def: '15' }],
+  playerInfo(st, seat) {
+    return { out: st.out[seat], sub: st.out[seat] ? 'pleite' : fmt(st.cash[seat]) };
+  },
+  rulesHtml: `<p>Würfle über den Rundkurs, kaufe <b>Städte</b>, <b>Handelswege</b> und <b>Betriebe</b> und kassiere Miete, wenn andere dort landen.
+    Jeder startet mit 1.200 Talern (T). Wer am <b>Stadttor</b> vorbeizieht, bekommt 150 T Marktgeld.</p>
+    <ul><li><b>Städte:</b> Gehört dir eine ganze Farbgruppe, verdoppelt sich die Miete und du darfst bauen – bis zu 3 Häuser, dann eine Burg.
+    Gebaut wird gleichmäßig. Tippe ein Feld an, um Mieten zu sehen und zu bauen.</li>
+    <li><b>Handelswege:</b> 25 T Miete, mit jedem weiteren Weg doppelt so viel. <b>Betriebe:</b> Augenzahl × 4, mit beiden × 10.</li>
+    <li><b>Pasch:</b> nochmal würfeln. Beim dritten Pasch in Folge geht es in den Kerker.</li>
+    <li><b>Kerker:</b> Pasch würfeln (3 Versuche), 50 T zahlen oder einen Freibrief nutzen.</li>
+    <li><b>Botenbrief:</b> mal Glück, mal Pech. <b>Zehnt:</b> ein Zehntel deines Bargelds, mindestens 50 T.</li>
+    <li><b>Verpfänden</b> bringt den halben Preis, solange gibt es dort keine Miete. Einlösen kostet 10 % mehr.</li>
+    <li><b>Handeln:</b> Biete anderen Felder und Taler an, sie nehmen an oder lehnen ab. Felder einer Gruppe mit Gebäuden kann man nicht handeln.</li></ul>
+    <p>Reicht dein Geld nicht, verkauft das Spiel automatisch Gebäude und verpfändet Felder. Reicht auch das nicht, bist du pleite.
+    Bei „Bis Pleite“ gewinnt, wer übrig bleibt – sonst nach der letzten Runde das größte Vermögen (Bargeld, Felder, Gebäude).</p>`,
+  describe(prev, vis, ctx) {
+    if (!prev || prev.moves === vis.moves) return '';
+    return describeEvents(vis.ev || [], ctx.nameOf);
+  },
+  waitText(vis, name) {
+    if (vis && vis.phase === 'trade') return `${name} prüft das Angebot …`;
+    return '';
+  },
+  hint(vis) {
+    const s = vis.turn;
+    if (vis.phase === 'trade') return 'Annehmen oder ablehnen?';
+    if (vis.phase === 'buy') return `${FIELDS[vis.pos[s]].name} ist frei – kaufen?`;
+    if (vis.phase === 'roll') return vis.jail[s] >= 0 ? 'Du sitzt im Kerker.' : vis.dbl > 0 ? 'Pasch – du darfst nochmal.' : '';
+    return 'Bauen, handeln oder Zug beenden.';
+  },
+});

@@ -10,6 +10,8 @@
              ai(state, seat, level), optional mask(state, seat) für verdeckte Infos
              (state.turn = wer am Zug ist; alles muss als JSON verschickbar sein)
    - view:   mount(el, ctx) einmalig, render(state, info) bei jeder Änderung
+   Optional: settings: [{ id, label, choices: [[wert, text], …], def }] – zusätzliche
+   Auswahl im Menü (z. B. Spieldauer), landet als opts[id] in engine.init(n, opts)
    ============================================================ */
 
 const GameShell = (() => {
@@ -42,7 +44,7 @@ const GameShell = (() => {
   function start(cfg) {
     const engine = cfg.engine, view = cfg.view;
     const st = storeFor(cfg.id);
-    const prefs = Object.assign({ count: cfg.counts[0], level: 'normal', localNames: [], localAi: [] }, st.get('prefs', {}));
+    const prefs = Object.assign({ count: cfg.counts[0], level: 'normal', localNames: [], localAi: [], settings: {} }, st.get('prefs', {}));
     if (!cfg.counts.includes(prefs.count)) prefs.count = cfg.counts[0];
     const stats = Object.assign({ wins: 0, losses: 0 }, st.get('stats', {}));
     const savePrefs = () => st.set('prefs', prefs);
@@ -58,6 +60,7 @@ const GameShell = (() => {
           <div class="modes"></div>
           <div class="opt-row" data-opt="count"><span>Spieler</span><div class="seg" data-seg="count"></div></div>
           <div class="opt-row" data-opt="level"><span>Computer</span><div class="seg" data-seg="level"></div></div>
+          <div class="opt-extra"></div>
           <details class="rules"><summary>Spielregeln</summary><div class="rules-body"></div></details>
         </section>
         <section class="panel lobby-panel">
@@ -92,7 +95,7 @@ const GameShell = (() => {
     const $ = sel => app.querySelector(sel);
     const el = {
       root: $('.shell'), title: $('h1'), modes: $('.modes'), count: $('[data-seg="count"]'), level: $('[data-seg="level"]'),
-      countRow: $('[data-opt="count"]'), levelRow: $('[data-opt="level"]'), rules: $('.rules-body'),
+      countRow: $('[data-opt="count"]'), levelRow: $('[data-opt="level"]'), extra: $('.opt-extra'), rules: $('.rules-body'),
       lobbyStart: $('.lobby-start'), lobbyWait: $('.lobby-wait'), nameInput: $('.name-input'), codeInput: $('.code-input'),
       hostBtn: $('.host-btn'), joinBtn: $('.join-btn'), code: $('.code'), share: $('.share-btn'), list: $('.lobby-list'),
       go: $('.go-btn'), lobbyStatus: $('.lobby-status'), back: $('.back-btn'),
@@ -146,7 +149,33 @@ const GameShell = (() => {
         b.addEventListener('click', () => { prefs.level = id; savePrefs(); renderMenu(); });
         el.level.appendChild(b);
       });
+      // Spielspezifische Auswahl (z. B. Spieldauer)
+      el.extra.innerHTML = '';
+      (cfg.settings || []).forEach(set => {
+        const row = document.createElement('div');
+        row.className = 'opt-row';
+        const label = document.createElement('span');
+        label.textContent = set.label;
+        const seg = document.createElement('div');
+        seg.className = 'seg';
+        const cur = settingValue(set);
+        set.choices.forEach(([value, text]) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = text;
+          b.className = value === cur ? 'active' : '';
+          b.addEventListener('click', () => { prefs.settings = Object.assign({}, prefs.settings, { [set.id]: value }); savePrefs(); renderMenu(); });
+          seg.appendChild(b);
+        });
+        row.append(label, seg);
+        el.extra.appendChild(row);
+      });
     }
+    function settingValue(set) {
+      const v = (prefs.settings || {})[set.id];
+      return set.choices.some(c => c[0] === v) ? v : set.def;
+    }
+    const settingValues = () => Object.fromEntries((cfg.settings || []).map(set => [set.id, settingValue(set)]));
 
     /* ---------- Hilfen ---------- */
     let toastTimer = null;
@@ -251,7 +280,7 @@ const GameShell = (() => {
     /* ---------- Spielablauf ---------- */
     function newGame() {
       S.gameId++;
-      S.state = engine.init(S.players.length, cfg.options ? cfg.options() : {});
+      S.state = engine.init(S.players.length, Object.assign(settingValues(), cfg.options ? cfg.options() : {}));
       S.vis = visible(S.state);
       S.prevVis = null;
       S.phase = 'play';

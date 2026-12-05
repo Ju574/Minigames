@@ -13,6 +13,7 @@ https://ju574.github.io/Minigames/
 | Ultimate Tic-Tac-Toe | `ultimate-tic-tac-toe/` | gegen Computer (Monte-Carlo-Suche, 3 Stufen), an einem Handy, online |
 | Sternhalma | `sternhalma/` | 2, 3, 4 oder 6 Spieler; gegen Computer, an einem Handy (Plätze wahlweise Computer), online (freie Plätze spielt der Computer) |
 | Schwimmen (31) | `schwimmen/` | 2–6 Spieler, gegen Computer (3 Stufen) oder online; nicht an einem Handy (verdeckte Karten) |
+| Handelsherren | `handelsherren/` | Würfel- und Handelsspiel im Mittelalter, 2–6 Spieler; gegen Computer, an einem Handy, online; Dauer 15/30 Runden oder bis zur Pleite |
 
 ## Aufbau
 
@@ -26,7 +27,8 @@ https://ju574.github.io/Minigames/
 - `shell.js` / `shell.css` – Menü (Computer / an einem Handy / online), Spieleranzahl, Computerstärke,
   Namen, Online-Lobby mit Code und Link, Zugleiste, Statuszeile, Spielende, „Nochmal“/Revanche.
   Ein Spiel liefert nur `engine` (init, valid, apply, result, ai, optional mask) und `view` (mount, render).
-  Optional: `describe`, `hint`, `waitText` (Statuszeile), `playerInfo` (Zusatz in der Zugleiste).
+  Optional: `describe`, `hint`, `waitText` (Statuszeile), `playerInfo` (Zusatz in der Zugleiste),
+  `settings` (zusätzliche Auswahl im Menü, z. B. Spieldauer – landet als `opts[id]` in `engine.init(n, opts)`).
   Mit `fillAi: true` darf online mit weniger Leuten gestartet werden (freie Plätze spielt der Computer des
   Gastgebers) und an einem Handy kann jeder Platz auf „Computer“ gestellt werden.
 - `online.js` – Online-Raum: Der Gastgeber führt das Spiel, Gäste schicken Züge, der Gastgeber verteilt
@@ -48,6 +50,20 @@ https://ju574.github.io/Minigames/
 - Computer sieht nur eigene Karten und den Tisch. *Leicht* tauscht zufällig, *Normal* klopft ab 28, *Schwer* ab 24.
   Viel Glück im Spiel – Schwer gewinnt gegen Normal nur knapp öfter.
 - Gegen den Computer: Wer ausscheidet, sieht direkt das Ergebnis („Ausgeschieden“).
+
+### Handelsherren – Regeln im Spiel
+
+- Eigenes Spiel (eigener Name, eigenes Brett, eigene Orte und Botenbriefe) mit dem bekannten Prinzip: würfeln, kaufen, Miete, bauen.
+- Rundkurs mit 32 Feldern (9×9-Raster, Start oben links, im Uhrzeigersinn): 18 Städte in 7 Farbgruppen (2 oder 3 Städte),
+  4 Handelswege, 2 Betriebe, 3 Botenbriefe, Zehnt, 4 Ecken (Stadttor, Kerker, Jahrmarkt, Stadtwache).
+- Start 1.200 T, am Stadttor 150 T. Miete einzeln 8 % des Preises, ganze Gruppe ×2, 1–3 Häuser ×5/×14/×30, Burg ×45.
+  Handelswege 25/50/100/200 T, Betriebe Augen ×4 bzw. ×10. Bauen nur mit ganzer Gruppe, gleichmäßig, nichts verpfändet.
+- Verpfänden bringt den halben Preis, Einlösen kostet 10 % mehr. Fehlt Geld, wird automatisch flüssig gemacht
+  (erst lose Felder verpfänden, dann Gebäude verkaufen, dann den Rest); reicht es nicht → pleite, alles an den Gläubiger.
+- Handeln: Felder + Taler anbieten, der andere ist kurz „am Zug“ und nimmt an oder lehnt ab (max. 3 Angebote pro Zug).
+- Dauer im Menü: 15 oder 30 Runden (dann gewinnt das größte Vermögen) oder bis zur Pleite.
+- Computer: kauft mit Rücklage, baut gleichmäßig, bewertet Handel nach „ganze Gruppen zählen viel“ und rechnet den Vorteil
+  des anderen dagegen. *Schwer* verpfändet auch, um eine Gruppe zu vervollständigen, und hält mehr Rücklage gegen hohe Mieten.
 
 ### Sternhalma – Regeln im Spiel
 
