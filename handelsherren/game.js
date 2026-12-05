@@ -222,8 +222,68 @@ function bankrupt(st, s, to) {
   st.cash[s] = 0; st.free[s] = 0; st.out[s] = true; st.jail[s] = -1; st.skip[s] = false;
 }
 
+/* ---------- Zahlungen ---------- */
+// Wer zahlen muss, zahlt nicht sofort: Die Schuld wird vorgemerkt und im Zahlfenster beglichen
+// (Phase „pay“). Dort kann man selbst verpfänden und abreißen, „Zahlen“ drücken
+// oder „Automatisch“ wählen – dann wird wie bisher das Günstigste zuerst flüssig gemacht.
+// Schuld: { s: wer zahlt, amt, w: 'rent' | 'tax' | 'pay' | 'jail', to: an wen (-1 = Stadtkasse),
+//           f: Feld bei Miete, why: Grund, c: Botenbrief, parts: [[an wen, Betrag], …] bei mehreren }
+function owe(st, s, amt, d) {
+  if (!(amt > 0) || st.out[s]) return;
+  const debt = Object.assign({ s, amt, to: -1 }, d);
+  if (!st.due) st.due = [];
+  st.due.push(debt);
+  ev(st, Object.assign({ k: 'owe' }, debt));
+}
+// Zahlfenster öffnen; danach geht es mit „then“ weiter (Landen fertig machen oder aus dem Kerker ziehen)
+function startPay(st, then, steps) {
+  st.after = { owner: st.turn, then, steps };
+  st.phase = 'pay';
+  st.turn = st.due[0].s;
+}
+// Was ließe sich höchstens zusammenbringen? Bargeld, alle Gebäude zum halben Preis, alle Felder als Pfand
+function maxCash(st, s) {
+  return owned(st, s).reduce((v, f) => v + (FIELDS[f].t === 'town' ? st.level[f] * houseCost(f) / 2 : 0)
+    + (st.mort[f] ? 0 : mortValue(f)), st.cash[s]);
+}
+// Schuld begleichen. Reicht das Bargeld nicht („Automatisch“), wird vorher flüssig gemacht;
+// reicht auch das nicht, ist man pleite und alles geht an den, dem man es schuldet.
+function settle(st, d) {
+  for (const [to0, amt] of d.parts || [[d.to, d.amt]]) {
+    const to = to0 >= 0 && !st.out[to0] ? to0 : -1;
+    if (st.cash[d.s] < amt) raise(st, d.s, amt);
+    if (st.cash[d.s] < amt) { bankrupt(st, d.s, to); return; }
+    st.cash[d.s] -= amt;
+    if (to >= 0) st.cash[to] += amt;
+    if (d.w === 'rent') ev(st, { k: 'rent', s: d.s, to, f: d.f, amt });
+    else if (d.w === 'jail') ev(st, { k: 'jailpay', s: d.s, amt });
+    else if (to >= 0) ev(st, { k: 'pay', s: d.s, to, amt });
+    else ev(st, { k: 'tax', s: d.s, amt, why: d.why });
+  }
+}
+// Nächste offene Schuld – oder zurück zu dem, der am Zug ist
+function nextDue(st) {
+  st.due.shift();
+  while (st.due.length && st.out[st.due[0].s]) st.due.shift();
+  if (st.due.length) { st.turn = st.due[0].s; return; }
+  const A = st.after || { owner: st.turn, then: 'land' };
+  st.after = null;
+  st.turn = A.owner;
+  st.phase = 'land';
+  if (A.then === 'jail' && !st.out[A.owner]) {
+    st.jail[A.owner] = -1; st.again = false;
+    moveBy(st, A.owner, A.steps);
+    return;
+  }
+  afterLanding(st);
+}
+
 /* ---------- Ziehen und Landen ---------- */
-function afterLanding(st) { if (st.phase !== 'buy') st.phase = st.again ? 'roll' : 'act'; }
+function afterLanding(st) {
+  if (st.phase === 'buy') return;
+  if (st.due && st.due.length) { startPay(st, 'land', 0); return; }
+  st.phase = st.again ? 'roll' : 'act';
+}
 
 function toJail(st, s) {
   st.pos[s] = 8; st.jail[s] = 0; st.again = false; st.dbl = 0;
@@ -245,17 +305,10 @@ function land(st, s) {
   if (isProp(f)) {
     const o = st.owner[f];
     if (o < 0) { st.phase = 'buy'; return; }
-    if (o !== s && !st.mort[f] && !st.out[o]) {
-      const amt = rentOf(st, f, st.dsum);
-      ev(st, { k: 'rent', s, to: o, f, amt });
-      pay(st, s, amt, o);
-    }
+    if (o !== s && !st.mort[f] && !st.out[o]) owe(st, s, rentOf(st, f, st.dsum), { w: 'rent', to: o, f });
   } else if (F.t === 'card') { drawCard(st, s); return; }
-  else if (F.t === 'tax') {
-    const amt = Math.max(50, Math.ceil(st.cash[s] / 100) * 10);
-    ev(st, { k: 'tax', s, amt });
-    pay(st, s, amt, -1);
-  } else if (F.t === 'gojail') toJail(st, s);
+  else if (F.t === 'tax') owe(st, s, Math.max(50, Math.ceil(st.cash[s] / 100) * 10), { w: 'tax', why: 'Zehnt' });
+  else if (F.t === 'gojail') toJail(st, s);
   afterLanding(st);
 }
 
@@ -273,24 +326,18 @@ function drawCard(st, s) {
   }
   if (C.back) { moveBy(st, s, -C.back); return; }
   if (C.get) st.cash[s] += C.get;
-  else if (C.pay) pay(st, s, C.pay, -1);
+  else if (C.pay) owe(st, s, C.pay, { w: 'tax', why: 'an die Stadtkasse', c: id });
   else if (C.jail) toJail(st, s);
   else if (C.free) st.free[s]++;
-  else if (C.collect) {
-    aliveSeats(st).filter(o => o !== s).forEach(o => { ev(st, { k: 'pay', s: o, to: s, amt: C.collect }); pay(st, o, C.collect, s); });
-  } else if (C.payAll) {
-    for (const o of aliveSeats(st).filter(x => x !== s)) {
-      if (st.out[s]) break;
-      ev(st, { k: 'pay', s, to: o, amt: C.payAll });
-      pay(st, s, C.payAll, o);
-    }
+  else if (C.collect) aliveSeats(st).filter(o => o !== s).forEach(o => owe(st, o, C.collect, { w: 'pay', to: s, c: id }));
+  else if (C.payAll) {
+    const others = aliveSeats(st).filter(x => x !== s);
+    owe(st, s, C.payAll * others.length, { w: 'pay', parts: others.map(o => [o, C.payAll]), c: id });
   } else if (C.repair) {
     const amt = owned(st, s).reduce((sum, f) => sum + (st.level[f] === MAX_LEVEL ? 100 : st.level[f] * 25), 0);
-    if (amt > 0) { ev(st, { k: 'tax', s, amt, why: 'für Reparaturen' }); pay(st, s, amt, -1); }
-  } else if (C.perField) {
-    const amt = owned(st, s).length * C.perField;
-    if (amt > 0) { ev(st, { k: 'tax', s, amt, why: 'Steuern' }); pay(st, s, amt, -1); }
-  } else if (C.skip) st.skip[s] = true;
+    owe(st, s, amt, { w: 'tax', why: 'für Reparaturen', c: id });
+  } else if (C.perField) owe(st, s, owned(st, s).length * C.perField, { w: 'tax', why: 'Steuern', c: id });
+  else if (C.skip) st.skip[s] = true;
   afterLanding(st);
 }
 
@@ -309,10 +356,9 @@ function doRoll(st, s) {
     }
     st.jail[s]++;
     if (st.jail[s] < 3) { ev(st, { k: 'jailstay', s }); st.phase = 'act'; return; }
-    ev(st, { k: 'jailpay', s, amt: BAIL });
-    if (!pay(st, s, BAIL, -1)) { st.phase = 'act'; return; }
-    st.jail[s] = -1; st.again = false;
-    moveBy(st, s, a + b);
+    // dritter Versuch ohne Pasch: zahlen, dann geht es mit diesem Wurf weiter
+    owe(st, s, BAIL, { w: 'jail' });
+    startPay(st, 'jail', a + b);
     return;
   }
   if (pasch) {
@@ -339,6 +385,49 @@ function nextTurn(st) {
   if (st.limit && st.round > st.limit) { st.phase = 'over'; ev(st, { k: 'over' }); }
 }
 
+/* ---------- Chronik ---------- */
+// Läuft nebenher mit: Vermögen aller an jedem Rundenende und ein paar Rekorde für den Rückblick am Spielende.
+// wh: [[Runden fertig, Vermögen je Spieler …], …] · ri: Miete kassiert · pa: Pasch · ja: Kerker · bu: gebaut
+// tr: Handel · fr: Miete je Feld · mr: höchste Miete · bt: größter Handel · out: Runde der Pleite
+const worths = st => Array.from({ length: st.n }, (_, s) => worth(st, s));
+function newStats(st) {
+  const z = () => Array(st.n).fill(0);
+  return { wh: [[st.round - 1, ...worths(st)]], lr: st.round, ri: z(), pa: z(), ja: z(), bu: z(), tr: z(), fr: {}, mr: null, bt: null, out: {} };
+}
+function track(st, r0) {
+  const S = st.stats || (st.stats = newStats(st));
+  let broke = false;
+  st.ev.forEach(e => {
+    switch (e.k) {
+      case 'owe':
+        if (e.w !== 'rent') break;
+        S.ri[e.to] += e.amt;
+        S.fr[e.f] = (S.fr[e.f] || 0) + e.amt;
+        if (!S.mr || e.amt > S.mr.amt) S.mr = { amt: e.amt, s: e.s, to: e.to, f: e.f, r: r0 };
+        break;
+      case 'roll': if (e.d[0] === e.d[1]) S.pa[e.s]++; break;
+      case 'jail': S.ja[e.s]++; break;
+      case 'build': S.bu[e.s]++; break;
+      case 'accept': {
+        const T = e.T, v = [...T.give, ...T.get].reduce((x, f) => x + FIELDS[f].p, 0) + T.gc + T.wc;
+        S.tr[T.from]++; S.tr[T.to]++;
+        if (!S.bt || v > S.bt.v) S.bt = { v, from: T.from, to: T.to, give: T.give.slice(), get: T.get.slice(), gc: T.gc, wc: T.wc, r: r0 };
+        break;
+      }
+      case 'bankrupt': S.out[e.s] = r0; broke = true; break;
+      default: break;
+    }
+  });
+  const add = x => {
+    const p = [x, ...worths(st)], last = S.wh[S.wh.length - 1];
+    if (last && last[0] === x) S.wh[S.wh.length - 1] = p; else S.wh.push(p);
+  };
+  if (broke) add(r0 - 0.5);
+  if (st.round > S.lr) { S.lr = st.round; add(st.round - 1); }
+  // sehr lange Partien: jeden zweiten Punkt weglassen, damit der Spielstand klein bleibt
+  if (S.wh.length > 160) S.wh = S.wh.filter((p, i, a) => i % 2 === 0 || i === a.length - 1);
+}
+
 const tradeKey = T => `${T.from}>${T.to}:${T.get.slice().sort((a, b) => a - b).join(',')}`;
 
 /* ---------- Spielregeln ---------- */
@@ -353,6 +442,7 @@ const engine = {
       dice: [0, 0], dsum: 0, dbl: 0, again: false, rolls: 0,
       deck: shuffled(CARDS.length), di: 0,
       trade: null, offers: 0, tried: [],
+      due: [], after: null,
       ev: [], hist: [], moves: 0,
     };
   },
@@ -369,8 +459,10 @@ const engine = {
       case 'pass': return ph === 'buy';
       case 'end': return ph === 'act';
       case 'build': return manage && canBuild(st, seat, m.f);
-      case 'sell': return manage && canSell(st, seat, m.f);
-      case 'mort': return manage && canMort(st, seat, m.f);
+      case 'sell': return (manage || ph === 'pay') && canSell(st, seat, m.f);
+      case 'mort': return (manage || ph === 'pay') && canMort(st, seat, m.f);
+      case 'pay': return ph === 'pay' && !!st.due && st.due.length > 0 && st.cash[seat] >= st.due[0].amt;
+      case 'auto': return ph === 'pay' && !!st.due && st.due.length > 0;
       case 'unmort': return manage && canUnmort(st, seat, m.f);
       case 'offer': return (ph === 'roll' || ph === 'act') && st.offers < 3 && offerOk(st, seat, m);
       case 'accept': return ph === 'trade' && !!st.trade && st.trade.to === seat && offerOk(st, st.trade.from, Object.assign({}, st.trade));
@@ -394,6 +486,7 @@ const engine = {
     const s = st.turn;
     switch (m.t) {
       case 'roll': doRoll(st, s); break;
+      case 'pay': case 'auto': settle(st, st.due[0]); nextDue(st); break;
       case 'bail': pay(st, s, BAIL, -1); st.jail[s] = -1; ev(st, { k: 'bail', s, amt: BAIL }); break;
       case 'card': st.free[s]--; st.jail[s] = -1; ev(st, { k: 'freecard', s }); break;
       case 'buy': {
@@ -446,6 +539,7 @@ const engine = {
     if (st.phase !== 'over' && st.phase !== 'trade' && st.out[st.turn]) nextTurn(st);
     if (aliveSeats(st).length <= 1) st.phase = 'over';
     st.moves++;
+    track(st, st0.round);
     if (st.ev.length) { st.hist.push(st.ev); if (st.hist.length > 6) st.hist.shift(); }
     return st;
   },
@@ -462,8 +556,9 @@ const engine = {
   ai(st, seat, level) {
     const m = aiMove(st, seat, level);
     // Erst warten, bis die Figur gezogen ist und der Brief gelesen werden konnte
-    let wait = 0;
+    let wait = 0, owed = false;
     (st.ev || []).forEach(e => {
+      if (e.k === 'owe' && !owed) { wait += 900; owed = true; }
       if (e.k === 'roll') wait += ROLL_MS;
       if (e.k === 'move') wait += Math.min(Math.abs(e.steps), 14) * STEP_MS + 180;
       if (e.k === 'card') wait += 1500;
@@ -649,6 +744,7 @@ function aiManage(st, s, level, res) {
 
 function aiMove(st, s, level) {
   const ph = st.phase;
+  if (ph === 'pay') return { t: engine.valid(st, s, { t: 'pay' }) ? 'pay' : 'auto' };
   if (ph === 'trade') {
     if (aiAccepts(st, level)) return { t: 'accept' };
     return aiCounter(st, s, level) || { t: 'decline' };
@@ -670,7 +766,8 @@ function aiMove(st, s, level) {
 
 /* ---------- Texte ---------- */
 // Wem gehört der Zug? Während eines Handels der, der ihn begonnen hat
-const turnOwner = st => (st.phase === 'trade' && st.trade ? (st.trade.owner !== undefined ? st.trade.owner : st.trade.from) : st.turn);
+const turnOwner = st => (st.phase === 'trade' && st.trade ? (st.trade.owner !== undefined ? st.trade.owner : st.trade.from)
+  : st.phase === 'pay' && st.after ? st.after.owner : st.turn);
 const V = (who, du, er) => (who === 'Du' ? `Du ${du}` : `${who} ${er}`);
 const dat = (nameOf, s) => { const n = nameOf(s); return n === 'Du' ? 'dir' : n; };
 const akk = (nameOf, s) => { const n = nameOf(s); return n === 'Du' ? 'dich' : n; };
@@ -683,6 +780,16 @@ function tradeSide(fields, cash) {
 function tradeText(T, nameOf) {
   const who = nameOf(T.from);
   return V(who, 'gibst', 'gibt') + ` ${tradeSide(T.give, T.gc)} und ${who === 'Du' ? 'bekommst' : 'bekommt'} ${tradeSide(T.get, T.wc)}`;
+}
+
+// „Anna muss Ben 120 T Miete zahlen“
+function oweText(d, nameOf) {
+  const who = V(nameOf(d.s), 'musst', 'muss');
+  if (d.w === 'rent') return `${who} ${dat(nameOf, d.to)} ${fmt(d.amt)} Miete zahlen`;
+  if (d.parts) return `${who} jedem Mitspieler ${fmt(d.parts[0][1])} zahlen`;
+  if (d.w === 'jail') return `${who} ${fmt(d.amt)} zahlen, um aus dem Kerker zu kommen`;
+  if (d.to >= 0) return `${who} ${dat(nameOf, d.to)} ${fmt(d.amt)} zahlen`;
+  return `${who} ${fmt(d.amt)} ${d.why || 'Zehnt'} zahlen`;
 }
 
 function describeEvents(evs, nameOf) {
@@ -733,6 +840,7 @@ function describeEvents(evs, nameOf) {
       case 'decline': out.push(V(who, 'lehnst', 'lehnt') + ' das Angebot ab.'); break;
       case 'counter': out.push(V(who, 'machst', 'macht') + ` ${dat(nameOf, e.to)} einen Gegenvorschlag: ${tradeText(e.T, nameOf)}.`); break;
       case 'pay': out.push(V(who, 'zahlst', 'zahlt') + ` ${dat(nameOf, e.to)} ${fmt(e.amt)}.`); break;
+      case 'owe': out.push(oweText(e, nameOf) + '.'); break;
       case 'skip': out.push(V(who, 'setzt', 'setzt') + ' diesmal aus.'); break;
       case 'over': out.push('Die letzte Runde ist gespielt.'); break;
       default: break;
@@ -847,6 +955,8 @@ const view = (() => {
   let plEls = [], shownCash = [], cashRun = [];
   const T = { dlg: null, partner: -1, give: new Set(), get: new Set(), mode: 'offer' };
   const O = { dlg: null, key: '' };
+  const P = { dlg: null, key: '' };
+  const CH = { dlg: null };
 
   function make(tag, cls, html) {
     const e = document.createElement(tag);
@@ -948,6 +1058,8 @@ const view = (() => {
     host.appendChild(root);
     buildTradeDialog(host);
     buildOfferDialog(host);
+    buildPayDialog(host);
+    buildChronDialog(host);
     setTempo(tempo, true);
     if ('IntersectionObserver' in window) {
       new IntersectionObserver(es => es.forEach(e => root.classList.toggle('away', !e.isIntersecting))).observe(board);
@@ -975,6 +1087,9 @@ const view = (() => {
     if (T.dlg && T.dlg.open) closeTrade();
     if (O.dlg && O.dlg.open) O.dlg.close();
     O.key = '';
+    if (P.dlg && P.dlg.open) P.dlg.close();
+    P.key = '';
+    if (CH.dlg && CH.dlg.open) CH.dlg.close();
   }
 
   function select(f) {
@@ -1165,7 +1280,8 @@ const view = (() => {
       if (e.k === 'move') pos[e.s] = e.to;
       if (e.k === 'jail') pos[e.s] = 8;
       if (e.k === 'start') floatText(pos[e.s], `+${e.amt}`, true, t);
-      if (e.k === 'rent' || e.k === 'tax') floatText(pos[e.s], `−${e.amt}`, false, t);
+      if (e.k === 'rent' || e.k === 'tax' || e.k === 'pay' || e.k === 'jailpay') floatText(pos[e.s], `−${e.amt}`, false, t);
+      if ((e.k === 'rent' || e.k === 'pay') && e.to >= 0) floatText(pos[e.to], `+${e.amt}`, true, t + Math.round(280 * speed()));
       if (e.k === 'buy') floatText(e.f, `−${e.amt}`, false, t);
     });
     return t;
@@ -1357,6 +1473,7 @@ const view = (() => {
 
     logEl.innerHTML = '';
     logEl.classList.toggle('final', over);
+    root.classList.toggle('done', over);
     if (over) {
       // Endstand: Vermögen aller Spieler, Pleite ganz unten
       const order = Array.from({ length: st.n }, (_, s) => s)
@@ -1484,6 +1601,7 @@ const view = (() => {
       }
       if (!over && s === active) tags.push('am Zug');
       if (st.phase === 'trade' && st.trade.to === s) tags.push('prüft Angebot');
+      if (!over && st.phase === 'pay' && st.turn === s) tags.push('muss zahlen');
       if (st.jail[s] >= 0) tags.push('im Kerker');
       if (st.skip[s]) tags.push('setzt aus');
       if (st.free[s] > 0) tags.push('Freibrief');
@@ -1500,8 +1618,35 @@ const view = (() => {
   }
   function renderActions(st, c) {
     actions.innerHTML = '';
-    if (c.over || st.phase === 'over') return;
+    if (c.over || st.phase === 'over') {
+      // Großer Knopf mit kleiner Vermögenskurve – antippen öffnet die Chronik
+      if (!st.stats) return;
+      const b = make('button', 'ch-open');
+      b.type = 'button';
+      b.innerHTML = (st.stats.wh.length > 1 ? chartSvg(st, false).svg : '')
+        + '<span class="ch-open-t"><b>Chronik ansehen</b><small>Vermögenskurve und Rekorde der Partie</small></span><span class="ch-open-go">›</span>';
+      b.addEventListener('click', () => openChron());
+      actions.appendChild(b);
+      return;
+    }
     const s = st.turn;
+    if (st.phase === 'pay' && st.due && st.due.length) {
+      const d = st.due[0];
+      const box = make('div', 'offer-box pay-box');
+      const h = make('b', 'ob-head');
+      h.append(pawn(d.s), text(oweText(d, c.nameOf) + '.'));
+      const why = make('small', 'pb-why');
+      why.textContent = debtWhy(st, d);
+      box.append(h, why);
+      actions.appendChild(box);
+      if (c.canMove && s === c.me) {
+        const short = st.cash[s] < d.amt, broke = maxCash(st, s) < d.amt;
+        if (!broke) actions.append(button(`Zahlen · ${fmt(d.amt)}`, () => ctx.move({ t: 'pay' }), 'primary', short));
+        if (short) actions.append(button(broke ? 'Pleite erklären' : 'Automatisch', () => ctx.move({ t: 'auto' }), broke ? 'primary' : ''));
+        actions.append(button('Zahlfenster', () => showPay(true)));
+      } else note(`Warte, bis ${c.nameOf(d.s)} zahlt …`, d.s);
+      return;
+    }
     if (st.phase === 'trade') {
       // Angebot für alle sichtbar, Knöpfe nur für den, der entscheidet
       const Tr = st.trade;
@@ -1626,8 +1771,12 @@ const view = (() => {
     // Verwalten (eigene Felder, eigener Zug)
     const s = st.turn;
     const manage = c.canMove && s === c.me && ['roll', 'act', 'buy'].includes(st.phase);
+    const paying = c.canMove && s === c.me && st.phase === 'pay';
     const btns = make('div', 'fi-btns');
-    if (manage && o === s) {
+    if (paying && o === s) {
+      if (canSell(st, s, f)) btns.append(button(`Abreißen · +${fmt(houseCost(f) / 2)}`, () => ctx.move({ t: 'sell', f })));
+      if (canMort(st, s, f)) btns.append(button(`Verpfänden · +${fmt(mortValue(f))}`, () => ctx.move({ t: 'mort', f })));
+    } else if (manage && o === s) {
       if (canBuild(st, s, f)) btns.append(button(`${st.level[f] === MAX_LEVEL - 1 ? 'Burg bauen' : 'Haus bauen'} · ${fmt(houseCost(f))}`, () => ctx.move({ t: 'build', f }), 'primary'));
       if (canSell(st, s, f)) btns.append(button(`Abreißen · +${fmt(houseCost(f) / 2)}`, () => ctx.move({ t: 'sell', f })));
       if (canMort(st, s, f)) btns.append(button(`Verpfänden · +${fmt(mortValue(f))}`, () => ctx.move({ t: 'mort', f })));
@@ -1938,6 +2087,337 @@ const view = (() => {
     }
   }
 
+  /* --- Zahlfenster: wer zahlen muss, sieht an wen und wofür – und zahlt selbst --- */
+  const myDebt = (st, c) => st.phase === 'pay' && !!st.due && st.due.length > 0 && c.canMove && st.turn === c.me && !c.over;
+  const debtKind = d => (d.w === 'rent' ? 'Miete fällig' : d.w === 'jail' ? 'Kerker' : d.c !== undefined ? 'Botenbrief' : 'Zehnt');
+  function debtWhy(st, d) {
+    if (d.w === 'rent') {
+      const F = FIELDS[d.f], o = st.owner[d.f], l = st.level[d.f];
+      let x;
+      if (F.t === 'town') x = l > 0 ? levelText(l) : o >= 0 && groupComplete(st, o, F.g) ? 'ganze Gruppe, doppelte Miete' : 'einzeln';
+      else if (F.t === 'route') { const n = countType(st, o, 'route'); x = n === 1 ? '1 Handelsweg' : `${n} Handelswege`; }
+      else x = `${st.dsum} Augen × ${countType(st, o, 'work') === 2 ? 10 : 4}`;
+      return `Miete für ${F.name} (${x})`;
+    }
+    if (d.c !== undefined) return `Botenbrief: „${CARDS[d.c].text}“`;
+    if (d.w === 'jail') return `Dritter Versuch ohne Pasch: ${fmt(d.amt)} zahlen, dann geht es mit diesem Wurf weiter.`;
+    return `Zehnt: ${FIELDS.find(F => F.t === 'tax').text}`;
+  }
+  // Was „Automatisch“ tun würde – auf einer Kopie durchgespielt, damit man es vorher sieht
+  function autoPlan(st, d) {
+    const sim = clone(st);
+    sim.ev = [];
+    raise(sim, d.s, d.amt);
+    // in der Reihenfolge, in der es passiert: z. B. „3 Gebäude abreißen (A, B), dann C verpfänden“
+    const steps = [];
+    sim.ev.forEach(e => {
+      const last = steps[steps.length - 1];
+      if (last && last.what === e.what) { last.n++; if (!last.names.includes(FIELDS[e.f].name)) last.names.push(FIELDS[e.f].name); }
+      else steps.push({ what: e.what, n: 1, names: [FIELDS[e.f].name] });
+    });
+    const parts = steps.map(x => (x.what === 'mort' ? `${x.names.join(', ')} verpfänden`
+      : `${x.n === 1 ? 'ein Gebäude' : `${x.n} Gebäude`} abreißen (${x.names.join(', ')})`));
+    return { parts, first: sim.ev[0] };
+  }
+  function buildPayDialog(host) {
+    const d = make('dialog', 'dlg offer-dlg pay-dlg');
+    d.innerHTML = `<form method="dialog"><div class="od-head"></div><div class="pd-bill"></div><div class="od-info"></div>
+      <details class="pd-raise"><summary>Geld beschaffen – verpfänden oder abreißen</summary><div class="pd-list"></div></details>
+      <div class="od-btns"><button class="btn pd-auto" type="button">Automatisch</button><button class="btn primary pd-pay" type="button">Zahlen</button></div>
+      <button class="od-later" value="later">Erst das Brett ansehen</button></form>`;
+    host.appendChild(d);
+    P.dlg = d;
+    P.head = d.querySelector('.od-head');
+    P.bill = d.querySelector('.pd-bill');
+    P.info = d.querySelector('.od-info');
+    P.raise = d.querySelector('.pd-raise');
+    P.list = d.querySelector('.pd-list');
+    P.pay = d.querySelector('.pd-pay');
+    P.auto = d.querySelector('.pd-auto');
+    P.pay.addEventListener('click', () => { if (ctx.move({ t: 'pay' }) && d.open) d.close(); });
+    P.auto.addEventListener('click', () => { if (ctx.move({ t: 'auto' }) && d.open) d.close(); });
+  }
+  function paintPay(st, c) {
+    const d = st.due[0], me = d.s, need = d.amt, cash = st.cash[me];
+    const short = cash < need, max = maxCash(st, me), broke = max < need;
+    const du = c.nameOf(me) === 'Du';
+    P.dlg.style.setProperty('--pc', d.to >= 0 ? colorOf(d.to) : '#d9ab3e');
+    P.head.innerHTML = '';
+    const big = d.to >= 0 ? pawn(d.to) : make('i', 'coin');
+    big.classList.add('big');
+    const tt = make('div');
+    const small = make('small');
+    small.textContent = debtKind(d);
+    const h = make('h2');
+    h.textContent = oweText(d, c.nameOf);
+    tt.append(small, h);
+    P.head.append(big, tt);
+
+    // Die Rechnung: Betrag groß, darunter wofür (bei Miete mit dem Feld)
+    P.bill.innerHTML = '';
+    if (d.w === 'rent') P.bill.appendChild(fieldCard(st, d.f, { owner: d.to }));
+    const sum = make('div', 'pd-sum');
+    const amt = make('b', 'pd-amt');
+    amt.append(make('i', 'coin'), text(fmt(need)));
+    const why = make('p', 'pd-why');
+    why.textContent = debtWhy(st, d);
+    sum.append(amt, why);
+    if (d.parts) {
+      const to = make('p', 'pd-to');
+      d.parts.forEach(([o, a]) => { const sp = make('span'); sp.append(pawn(o), text(`${c.nameOf(o)} ${fmt(a)}`)); to.appendChild(sp); });
+      sum.appendChild(to);
+    }
+    P.bill.appendChild(sum);
+
+    // Bargeld vorher → nachher, und was fehlt
+    P.info.innerHTML = '';
+    const cl = make('p', 'od-cash');
+    cl.append(make('i', 'coin'), text(`${du ? 'Dein Bargeld' : `Bargeld von ${c.nameOf(me)}`}: ${fmt(cash)} → `));
+    const nb = make('b', 'down');
+    nb.textContent = short ? `es fehlen ${fmt(need - cash)}` : fmt(cash - need);
+    cl.appendChild(nb);
+    P.info.appendChild(cl);
+    const hint = (cls, t) => { const p = make('p', `od-hint ${cls}`); p.textContent = t; P.info.appendChild(p); };
+    let plan = null;
+    if (broke) {
+      const heir = d.parts ? '' : d.to >= 0 ? ` Alles geht an ${akk(c.nameOf, d.to)}.` : ' Die Felder werden wieder frei.';
+      hint('warn', `Selbst wenn ${du ? 'du alles verpfändest' : `${c.nameOf(me)} alles verpfändet`} und abreißt, kommen nur ${fmt(max)} zusammen. `
+        + `Das reicht nicht – ${du ? 'du bist' : `${c.nameOf(me)} ist`} pleite.${heir}`);
+    } else if (short) {
+      plan = autoPlan(st, d);
+      hint('', `Verpfände Felder oder reiße Gebäude ab, bis es reicht. „Automatisch“ würde: ${plan.parts.join(', dann ')}.`);
+    }
+
+    // Geld beschaffen: alles, was sich jetzt verpfänden oder abreißen lässt
+    P.list.innerHTML = '';
+    const rows = owned(st, me).filter(f => canSell(st, me, f) || canMort(st, me, f));
+    P.raise.hidden = !rows.length;
+    const rowBtn = (label, m, next) => {
+      const b = button(label, () => ctx.move(m), next ? 'next' : '');
+      if (next) b.title = 'Das würde „Automatisch“ als Erstes tun';
+      return b;
+    };
+    const first = plan && plan.first;
+    rows.forEach(f => {
+      const F = FIELDS[f];
+      const r = make('div', 'pd-row');
+      r.style.setProperty('--gc', fieldColor(f));
+      const nm = make('span', 'pd-nm');
+      const b = make('b');
+      b.textContent = F.name;
+      const sm = make('small');
+      sm.textContent = F.t === 'town' ? (st.level[f] > 0 ? levelText(st.level[f]) : GROUPS[F.g].name) : F.t === 'route' ? 'Handelsweg' : 'Betrieb';
+      nm.append(b, sm);
+      r.append(make('i', 'pd-chip'), nm);
+      if (canSell(st, me, f)) r.appendChild(rowBtn(`Abreißen +${fmt(houseCost(f) / 2)}`, { t: 'sell', f }, first && first.f === f && first.what === 'sell'));
+      if (canMort(st, me, f)) r.appendChild(rowBtn(`Verpfänden +${fmt(mortValue(f))}`, { t: 'mort', f }, first && first.f === f && first.what === 'mort'));
+      P.list.appendChild(r);
+    });
+
+    P.pay.textContent = `Zahlen · ${fmt(need)}`;
+    P.pay.disabled = short;
+    P.pay.hidden = broke;
+    P.auto.hidden = !short;
+    P.auto.textContent = broke ? 'Pleite erklären' : 'Automatisch';
+    P.auto.classList.toggle('primary', broke);
+  }
+  const payKey = st => `${st.rolls}|${st.due.length}|${JSON.stringify(st.due[0])}`;
+  function showPay(force) {
+    if (!current || !myDebt(current.st, current.c)) return;
+    paintPay(current.st, current.c);
+    if (T.dlg.open || O.dlg.open || P.dlg.open) return;
+    const key = payKey(current.st);
+    if (force || P.key !== key) {
+      // neue Rechnung: fehlt Geld, gleich die Liste zum Beschaffen aufklappen
+      if (P.key !== key) { const st = current.st, d = st.due[0]; P.raise.open = st.cash[d.s] < d.amt && maxCash(st, d.s) >= d.amt; }
+      P.key = key;
+      P.dlg.showModal();
+    }
+  }
+
+  /* --- Chronik am Spielende: Vermögenskurve und Rekorde --- */
+  const niceStep = (raw, list) => (list || [50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000, 100000]).find(x => x >= raw) || raw;
+  const rankOrder = st => Array.from({ length: st.n }, (_, s) => s)
+    .sort((a, b) => (st.out[a] - st.out[b]) || (st.out[a] ? (st.stats.out[b] || 0) - (st.stats.out[a] || 0) : worth(st, b) - worth(st, a)));
+  const roundLabel = x => (x <= 0 ? 'Start' : x % 1 ? `in Runde ${Math.ceil(x)}` : `nach Runde ${x}`);
+  // x = gespielte Runden, y = Vermögen; jede Linie in der Farbe des Spielers, die Sieger obenauf
+  function chartSvg(st, big) {
+    const S = st.stats, wh = S.wh;
+    const W = big ? 340 : 220, H = big ? 200 : 64;
+    const L = big ? 46 : 3, R = big ? 12 : 3, TP = big ? 12 : 5, B = big ? 24 : 5;
+    const x0 = wh[0][0], x1 = Math.max(x0 + 1, wh[wh.length - 1][0]);
+    const top = Math.max(1, ...wh.map(p => Math.max(...p.slice(1))));
+    const step = niceStep(top / 4), yMax = Math.ceil(top / step) * step;
+    const X = x => L + (x - x0) / (x1 - x0) * (W - L - R);
+    const Y = v => TP + (1 - v / yMax) * (H - TP - B);
+    const f1 = v => v.toFixed(1);
+    let g = '';
+    if (big) {
+      for (let v = 0; v <= yMax + 0.1; v += step) {
+        g += `<line class="gl" x1="${L}" x2="${W - R}" y1="${f1(Y(v))}" y2="${f1(Y(v))}"/>`
+          + `<text class="yl" x="${L - 6}" y="${f1(Y(v) + 3)}">${v.toLocaleString('de-DE')}</text>`;
+      }
+      const xs = niceStep((x1 - x0) / 6, [1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000]);
+      for (let x = Math.ceil(x0 / xs) * xs; x <= x1; x += xs) g += `<text class="xl" x="${f1(X(x))}" y="${H - 7}">${x}</text>`;
+      g += `<text class="yl" x="${L - 6}" y="${H - 7}">Runde</text>`;
+    }
+    const res = engine.result(st);
+    const win = res ? res.winners : [];
+    const seats = Array.from({ length: st.n }, (_, s) => s).sort((a, b) => win.includes(a) - win.includes(b));
+    seats.forEach((s, k) => {
+      const end = S.out[s] !== undefined ? S.out[s] - 0.5 : Infinity;
+      const pts = wh.filter(p => p[0] < end).map(p => [p[0], p[s + 1]]);
+      if (end !== Infinity) pts.push([end, 0]);
+      if (!pts.length) return;
+      const d = pts.map((p, i) => `${i ? 'L' : 'M'}${f1(X(p[0]))} ${f1(Y(p[1]))}`).join('');
+      const last = pts[pts.length - 1], w = win.includes(s);
+      const sty = `style="--pc:${colorOf(s)};--i:${k}"`;
+      g += `<path class="ln${w ? ' win' : ''}" d="${d}" pathLength="1" ${sty}/>`;
+      if (!big) return;
+      if (end !== Infinity) g += `<path class="bx" d="M${f1(X(last[0]) - 3.5)} ${f1(Y(0) - 3.5)}l7 7m0-7l-7 7" ${sty}/>`;
+      else g += `<circle class="dot" cx="${f1(X(last[0]))}" cy="${f1(Y(last[1]))}" r="${w ? 4.5 : 3.2}" ${sty}/>`;
+    });
+    if (big) g += `<line class="guide" x1="-9" x2="-9" y1="${TP}" y2="${H - B}"/><g class="gdots"></g>`;
+    return { svg: `<svg class="chart" viewBox="0 0 ${W} ${H}" aria-hidden="true">${g}</svg>`, X, Y, W, wh, seats };
+  }
+  function records(st, c) {
+    const S = st.stats, nm = s => c.nameOf(s), out = [];
+    const best = arr => {
+      const m = Math.max(...arr);
+      return m > 0 ? { m, who: arr.map((v, s) => (v === m ? s : -1)).filter(s => s >= 0).map(nm).join(' & ') } : null;
+    };
+    if (S.mr) {
+      out.push({ ic: '💰', t: 'Höchste Miete', v: fmt(S.mr.amt),
+        d: `${V(nm(S.mr.s), 'zahltest', 'zahlte')} sie ${dat(c.nameOf, S.mr.to)} für ${FIELDS[S.mr.f].name} · Runde ${S.mr.r}` });
+    }
+    const fr = Object.keys(S.fr).map(Number).sort((a, b) => S.fr[b] - S.fr[a])[0];
+    if (fr !== undefined) out.push({ ic: '🏘️', t: 'Ertragreichstes Feld', v: FIELDS[fr].name, d: `${fmt(S.fr[fr])} Miete insgesamt` });
+    if (S.bt) out.push({ ic: '🤝', t: 'Größter Handel', v: fmt(S.bt.v), d: `${tradeText(S.bt, c.nameOf)} · Runde ${S.bt.r}` });
+    const ri = best(S.ri);
+    if (ri) out.push({ ic: '👑', t: 'Mietkönig', v: ri.who, d: `${fmt(ri.m)} Miete kassiert` });
+    let pk = null;
+    S.wh.forEach(p => p.slice(1).forEach((v, s) => { if (!pk || v > pk.v) pk = { v, s, x: p[0] }; }));
+    if (pk && pk.x > S.wh[0][0]) out.push({ ic: '📈', t: 'Höchstes Vermögen', v: fmt(pk.v), d: `${nm(pk.s)} · ${roundLabel(pk.x)}` });
+    const bu = best(S.bu);
+    if (bu) out.push({ ic: '🔨', t: 'Baumeister', v: bu.who, d: bu.m === 1 ? '1 Gebäude gebaut' : `${bu.m} Gebäude gebaut` });
+    const pa = best(S.pa);
+    if (pa) out.push({ ic: '🎲', t: 'Paschglück', v: pa.who, d: `${pa.m}-mal Pasch` });
+    const ja = best(S.ja);
+    if (ja) out.push({ ic: '⛓️', t: 'Stammgast im Kerker', v: ja.who, d: `${ja.m}-mal eingesperrt` });
+    return out;
+  }
+  function buildChronDialog(host) {
+    const d = make('dialog', 'dlg chron-dlg');
+    d.innerHTML = `<form method="dialog"><header class="ch-head"><small>Rückblick</small><h2>Chronik der Partie</h2><p class="ch-sum"></p></header>
+      <div class="ch-body"><div class="ch-chart"></div><div class="ch-legend"></div>
+      <h3 class="ch-h">Rekorde</h3><div class="ch-recs"></div></div>
+      <div class="ch-btns"><button class="btn primary" value="close">Schließen</button></div></form>`;
+    host.appendChild(d);
+    CH.dlg = d;
+    CH.sum = d.querySelector('.ch-sum');
+    CH.chart = d.querySelector('.ch-chart');
+    CH.legend = d.querySelector('.ch-legend');
+    CH.recs = d.querySelector('.ch-recs');
+    CH.tip = make('div', 'ch-tip');
+  }
+  function paintChron(st, c) {
+    const S = st.stats;
+    const rounds = Math.ceil(S.wh[S.wh.length - 1][0]);
+    const deals = S.tr.reduce((a, b) => a + b, 0) / 2, broke = st.out.filter(Boolean).length;
+    CH.sum.textContent = [rounds === 1 ? '1 Runde' : `${rounds} Runden`, deals === 1 ? '1 Handel' : `${deals} Geschäfte`,
+      broke ? `${broke} pleite` : ''].filter(Boolean).join(' · ');
+
+    // Kurve mit Antippen/Überfahren: senkrechte Linie und Stand aller zu dieser Runde
+    const ch = chartSvg(st, true);
+    CH.chart.innerHTML = ch.svg;
+    CH.tip.hidden = true;
+    CH.chart.appendChild(CH.tip);
+    const svg = CH.chart.querySelector('svg');
+    const guide = svg.querySelector('.guide'), dots = svg.querySelector('.gdots');
+    const show = e => {
+      const r = svg.getBoundingClientRect();
+      const vx = (e.clientX - r.left) / r.width * ch.W;
+      let i = 0;
+      ch.wh.forEach((p, k) => { if (Math.abs(ch.X(p[0]) - vx) < Math.abs(ch.X(ch.wh[i][0]) - vx)) i = k; });
+      const p = ch.wh[i], x = ch.X(p[0]);
+      guide.setAttribute('x1', x.toFixed(1));
+      guide.setAttribute('x2', x.toFixed(1));
+      const live = ch.seats.filter(s => S.out[s] === undefined || p[0] < S.out[s] - 0.5);
+      dots.innerHTML = live.map(s => `<circle cx="${x.toFixed(1)}" cy="${ch.Y(p[s + 1]).toFixed(1)}" r="3.6" style="--pc:${colorOf(s)}"/>`).join('');
+      CH.tip.innerHTML = '';
+      const h = make('b');
+      h.textContent = roundLabel(p[0]);
+      CH.tip.appendChild(h);
+      live.slice().sort((a, b) => p[b + 1] - p[a + 1]).forEach(s => {
+        const row = make('span');
+        const v = make('b');
+        v.textContent = fmt(p[s + 1]);
+        row.append(pawn(s), text(c.nameOf(s)), v);
+        CH.tip.appendChild(row);
+      });
+      CH.tip.hidden = false;
+      const left = x / ch.W * r.width;
+      CH.tip.style.left = `${left}px`;
+      CH.tip.classList.toggle('flip', left > r.width / 2);
+    };
+    svg.addEventListener('pointermove', show);
+    svg.addEventListener('pointerdown', show);
+    svg.addEventListener('pointerleave', e => {
+      if (e.pointerType !== 'mouse') return;
+      CH.tip.hidden = true;
+      guide.setAttribute('x1', '-9');
+      guide.setAttribute('x2', '-9');
+      dots.innerHTML = '';
+    });
+
+    // Legende: Endstand mit Spitzenwert
+    CH.legend.innerHTML = '';
+    rankOrder(st).forEach(s => {
+      const row = make('div', 'ch-lg');
+      row.style.setProperty('--pc', colorOf(s));
+      const nm = make('span', 'ch-nm');
+      nm.textContent = c.nameOf(s);
+      const peak = Math.max(...S.wh.map(p => p[s + 1]));
+      const sm = make('small');
+      sm.textContent = `Spitze ${fmt(peak)}`;
+      const v = make('b');
+      v.textContent = st.out[s] ? (S.out[s] !== undefined ? `pleite in Runde ${S.out[s]}` : 'pleite') : fmt(worth(st, s));
+      row.append(make('i', 'ch-line'), pawn(s), nm, sm, v);
+      CH.legend.appendChild(row);
+    });
+
+    // Rekorde als Kärtchen
+    CH.recs.innerHTML = '';
+    const recs = records(st, c);
+    recs.forEach((R, k) => {
+      const card = make('div', 'ch-rec');
+      card.style.setProperty('--i', String(k));
+      const ic = make('span', 'ch-ic');
+      ic.textContent = R.ic;
+      const tt = make('div');
+      const t = make('small');
+      t.textContent = R.t;
+      const v = make('b');
+      v.textContent = R.v;
+      const d = make('p');
+      d.textContent = R.d;
+      tt.append(t, v, d);
+      card.append(ic, tt);
+      CH.recs.appendChild(card);
+    });
+    if (!recs.length) {
+      const p = make('p', 'ch-none');
+      p.textContent = 'Diesmal gab es keine Rekorde – dafür war die Partie zu kurz.';
+      CH.recs.appendChild(p);
+    }
+  }
+  function openChron() {
+    if (!current || !current.st.stats) return;
+    paintChron(current.st, current.c);
+    if (!CH.dlg.open) CH.dlg.showModal();
+    CH.dlg.scrollTop = 0;   // oben anfangen, auch wenn der Knopf unten den Fokus bekommt
+  }
+
   /* --- Gesamt --- */
   function render(st, c) {
     const old = prev;
@@ -1950,6 +2430,8 @@ const view = (() => {
       if (stale) closeTrade();
     }
     if (O.dlg && O.dlg.open && !myOffer(st, c)) O.dlg.close();
+    if (P.dlg && P.dlg.open && !myDebt(st, c)) P.dlg.close();
+    if (CH.dlg && CH.dlg.open && !(c.over || st.phase === 'over')) CH.dlg.close();
     let delay = 0;
     if (changed) {
       // Am selben Gerät gespielt: nach jedem Wechsel wieder die Felder des Spielers am Zug zeigen
@@ -1990,6 +2472,12 @@ const view = (() => {
     if (hoverF >= 0) paintTip();
     if (T.dlg && T.dlg.open) paintTrade();
     if (myOffer(st, c)) showOffer(false);
+    // Zahlfenster erst, wenn die Figur angekommen ist
+    if (myDebt(st, c)) {
+      if (P.dlg.open) paintPay(st, c);
+      else if (delay > 0) at(delay + Math.round(200 * speed()), () => showPay(false));
+      else showPay(false);
+    }
   }
 
   return { mount, render, reset };
@@ -2020,19 +2508,23 @@ GameShell.start({
     <li><b>Botenbrief:</b> mal Glück, mal Pech. <b>Zehnt:</b> ein Zehntel deines Bargelds, mindestens 50 T.</li>
     <li><b>Verpfänden</b> bringt den halben Preis, solange gibt es dort keine Miete. Einlösen kostet 10 % mehr.</li>
     <li><b>Handeln:</b> Biete anderen Felder und Taler an, sie nehmen an oder lehnen ab. Felder einer Gruppe mit Gebäuden kann man nicht handeln.</li></ul>
-    <p>Reicht dein Geld nicht, verkauft das Spiel automatisch Gebäude und verpfändet Felder. Reicht auch das nicht, bist du pleite.
-    Bei „Bis Pleite“ gewinnt, wer übrig bleibt – sonst nach der letzten Runde das größte Vermögen (Bargeld, Felder, Gebäude).</p>`,
+    <p>Musst du zahlen, öffnet sich das <b>Zahlfenster</b>: Es zeigt, an wen und wofür. Fehlt Geld, verpfände Felder oder reiße Gebäude ab –
+    oder tippe auf <b>Automatisch</b>, dann wird das Günstigste zuerst verpfändet und verkauft. Reicht auch alles zusammen nicht, bist du pleite.</p>
+    <p>Bei „Bis Pleite“ gewinnt, wer übrig bleibt – sonst nach der letzten Runde das größte Vermögen (Bargeld, Felder, Gebäude).
+    Danach zeigt die <b>Chronik</b>, wie sich das Vermögen entwickelt hat, und die Rekorde der Partie.</p>`,
   describe(prev, vis, ctx) {
     if (!prev || prev.moves === vis.moves) return '';
     return describeEvents(vis.ev || [], ctx.nameOf);
   },
   waitText(vis, name) {
     if (vis && vis.phase === 'trade') return `${name} prüft das Angebot …`;
+    if (vis && vis.phase === 'pay') return `${name} muss zahlen …`;
     return '';
   },
   hint(vis) {
     const s = vis.turn;
     if (vis.phase === 'trade') return (vis.trade.round || 0) < MAX_COUNTER ? 'Annehmen, ablehnen oder Gegenvorschlag?' : 'Annehmen oder ablehnen?';
+    if (vis.phase === 'pay') return 'Zahlen – oder vorher verpfänden und abreißen.';
     if (vis.phase === 'buy') return `${FIELDS[vis.pos[s]].name} ist frei – kaufen?`;
     if (vis.phase === 'roll') return vis.jail[s] >= 0 ? 'Du sitzt im Kerker.' : vis.dbl > 0 ? 'Pasch – du darfst nochmal.' : '';
     return 'Bauen, handeln oder Zug beenden.';
