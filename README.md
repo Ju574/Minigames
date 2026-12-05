@@ -10,6 +10,7 @@ https://ju574.github.io/Minigames/
 | --- | --- | --- |
 | Schiffe versenken | `schiffe-versenken/` | gegen Computer (Leicht / Normal / Schwer), zu zweit an einem Handy, online; Power-ups |
 | Fünf in einer Reihe | `fuenf-in-einer-reihe/` | 15×15, gegen Computer (Leicht/Normal/Schwer), an einem Handy, online |
+| Ultimate Tic-Tac-Toe | `ultimate-tic-tac-toe/` | gegen Computer (Monte-Carlo-Suche, 3 Stufen), an einem Handy, online |
 
 ## Aufbau
 
