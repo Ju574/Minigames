@@ -824,3 +824,6 @@ button.fcard { cursor: pointer; transition: border-color .15s, background-color 
 }
 /* Spiel vorbei: Würfel und Tempo werden nicht mehr gebraucht – Platz für Endstand und Kurve */
 .hh.done .mid > .dice, .hh.done .mid > .tempo { display: none; }
+/* Teuerung bei „Bis Pleite“ */
+.round.teuer { color: #ff9aa9; }
+.fi-text.teuer { color: #ffb3c1; }

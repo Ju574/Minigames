@@ -17,6 +17,9 @@ const RENT_MULT = [1, 2, 5, 14, 30, 45];   // einzeln, ganze Gruppe, 1–3 Häus
 const STEP_MS = 140;               // Dauer eines Feldschritts in der Animation
 const ROLL_MS = 520;               // so lange rollen die Würfel, bevor die Figur losläuft
 const MAX_COUNTER = 4;             // so oft darf bei einem Handel hin und her gegengeboten werden
+// Teuerung (nur bei „Bis Pleite“): Ab Runde 51 steigen alle Mieten alle 10 Runden um die Hälfte.
+// Sonst können sich Partien festfahren, in denen alle so reich sind, dass niemand mehr pleitegeht.
+const INFL_FROM = 51, INFL_EVERY = 10, INFL_RATE = 1.5;
 // Tempo der Animationen (auf diesem Gerät gespeichert): Faktor auf alle Dauern, 1 = schnellste Stufe
 const TEMPOS = { 1: { f: 2.2, name: 'Langsam' }, 2: { f: 1.5, name: 'Mittel' }, 3: { f: 1, name: 'Schnell' } };
 let tempo = 2;
@@ -125,16 +128,24 @@ const groupComplete = (st, s, g) => GROUP_FIELDS[g].every(f => st.owner[f] === s
 const groupBuilt = (st, g) => GROUP_FIELDS[g].some(f => st.level[f] > 0);
 const minBy = (arr, key) => arr.reduce((best, x) => (best === undefined || key(x) < key(best) ? x : best), undefined);
 const ev = (st, e) => st.ev.push(e);
+// Faktor der Teuerung in dieser Runde (1 = keine)
+const rentFactor = st => (!st.limit && st.round >= INFL_FROM ? INFL_RATE ** (1 + Math.floor((st.round - INFL_FROM) / INFL_EVERY)) : 1);
+const factorText = f => f.toLocaleString('de-DE', { maximumFractionDigits: 1 });
+const workMult = (st, both) => (both ? 10 : 4) * rentFactor(st);
 
-function rentOf(st, f, dsum) {
+function baseRent(st, f, dsum) {
   const F = FIELDS[f], o = st.owner[f];
-  if (o === null || o < 0 || st.mort[f]) return 0;
   if (F.t === 'town') {
     const l = st.level[f];
     return F.r * (l > 0 ? RENT_MULT[l + 1] : groupComplete(st, o, F.g) ? 2 : 1);
   }
   if (F.t === 'route') return 25 * 2 ** (countType(st, o, 'route') - 1);
   return (dsum || 7) * (countType(st, o, 'work') === 2 ? 10 : 4);
+}
+function rentOf(st, f, dsum) {
+  const o = st.owner[f];
+  if (o === null || o < 0 || st.mort[f]) return 0;
+  return Math.round(baseRent(st, f, dsum) * rentFactor(st));
 }
 
 function worth(st, s) {
@@ -371,6 +382,7 @@ function doRoll(st, s) {
 
 function nextTurn(st) {
   st.dbl = 0; st.again = false; st.offers = 0; st.trade = null;
+  const f0 = rentFactor(st);
   let s = st.turn;
   for (let k = 0; k < st.n * 2; k++) {
     const nx = (s + 1) % st.n;
@@ -383,6 +395,7 @@ function nextTurn(st) {
   st.turn = s;
   st.phase = 'roll';
   if (st.limit && st.round > st.limit) { st.phase = 'over'; ev(st, { k: 'over' }); }
+  if (rentFactor(st) > f0) ev(st, { k: 'teuer', f: rentFactor(st) });
 }
 
 /* ---------- Chronik ---------- */
@@ -843,6 +856,7 @@ function describeEvents(evs, nameOf) {
       case 'owe': out.push(oweText(e, nameOf) + '.'); break;
       case 'skip': out.push(V(who, 'setzt', 'setzt') + ' diesmal aus.'); break;
       case 'over': out.push('Die letzte Runde ist gespielt.'); break;
+      case 'teuer': out.push(`Teuerung! Alle Mieten kosten jetzt das ${factorText(e.f)}-Fache.`); break;
       default: break;
     }
   }
@@ -1144,7 +1158,7 @@ const view = (() => {
         const who = c.nameOf(o);
         line(who === 'Du' ? 'Dein Feld' : who, o);
         if (st.mort[f]) line('verpfändet – keine Miete');
-        else line(F.t === 'work' ? `Miete: Augen × ${countType(st, o, 'work') === 2 ? 10 : 4}` : `Miete jetzt: ${fmt(rentOf(st, f))}`);
+        else line(F.t === 'work' ? `Miete: Augen × ${factorText(workMult(st, countType(st, o, 'work') === 2))}` : `Miete jetzt: ${fmt(rentOf(st, f))}`);
         if (F.t === 'town' && st.level[f] > 0) line(levelText(st.level[f]));
       }
     }
@@ -1447,7 +1461,10 @@ const view = (() => {
       restart(turnEl, 'swap');
     }
     lastActive = active;
-    roundEl.textContent = st.limit ? `Runde ${Math.min(st.round, st.limit)} von ${st.limit}` : `Runde ${st.round}`;
+    const fac = rentFactor(st);
+    roundEl.textContent = st.limit ? `Runde ${Math.min(st.round, st.limit)} von ${st.limit}`
+      : `Runde ${st.round}` + (fac > 1 ? ` · Mieten ×${factorText(fac)}` : st.round >= INFL_FROM - 5 ? ` · Teuerung ab Runde ${INFL_FROM}` : '');
+    roundEl.classList.toggle('teuer', fac > 1);
 
     const card = (st.ev || []).find(e => e.k === 'card');
     letterEl.hidden = !card;
@@ -1748,20 +1765,25 @@ const view = (() => {
       const l = st.level[f];
       ['einzeln', 'Gruppe', '1 Haus', '2 H.', '3 H.', 'Burg'].forEach((label, k) => {
         const now = o >= 0 && !st.mort[f] && (l > 0 ? k === l + 1 : k === (full ? 1 : 0));
-        cellR(label, F.r * RENT_MULT[k], now);
+        cellR(label, Math.round(F.r * RENT_MULT[k] * rentFactor(st)), now);
       });
       rent.classList.add('six');
     } else if (F.t === 'route') {
       const n = o >= 0 ? countType(st, o, 'route') : 0;
-      [1, 2, 3, 4].forEach(k => cellR(k === 1 ? '1 Weg' : `${k} Wege`, 25 * 2 ** (k - 1), !st.mort[f] && n === k));
+      [1, 2, 3, 4].forEach(k => cellR(k === 1 ? '1 Weg' : `${k} Wege`, Math.round(25 * 2 ** (k - 1) * rentFactor(st)), !st.mort[f] && n === k));
       rent.classList.add('four');
     } else {
       const n = o >= 0 ? countType(st, o, 'work') : 0;
-      cellR('1 Betrieb', 'Augen × 4', !st.mort[f] && n === 1);
-      cellR('beide', 'Augen × 10', !st.mort[f] && n === 2);
+      cellR('1 Betrieb', `Augen × ${factorText(workMult(st, false))}`, !st.mort[f] && n === 1);
+      cellR('beide', `Augen × ${factorText(workMult(st, true))}`, !st.mort[f] && n === 2);
       rent.classList.add('two');
     }
     info.appendChild(rent);
+    if (rentFactor(st) > 1) {
+      const p = make('p', 'fi-text teuer');
+      p.textContent = `Teuerung: Alle Mieten sind auf das ${factorText(rentFactor(st))}-Fache gestiegen.`;
+      info.appendChild(p);
+    }
     if (F.t === 'town') {
       const p = make('p', 'fi-text');
       p.textContent = `Haus oder Burg: je ${fmt(houseCost(f))} · Pfandwert ${fmt(mortValue(f))}`;
@@ -2097,6 +2119,7 @@ const view = (() => {
       if (F.t === 'town') x = l > 0 ? levelText(l) : o >= 0 && groupComplete(st, o, F.g) ? 'ganze Gruppe, doppelte Miete' : 'einzeln';
       else if (F.t === 'route') { const n = countType(st, o, 'route'); x = n === 1 ? '1 Handelsweg' : `${n} Handelswege`; }
       else x = `${st.dsum} Augen × ${countType(st, o, 'work') === 2 ? 10 : 4}`;
+      if (rentFactor(st) > 1) x += `, Teuerung ×${factorText(rentFactor(st))}`;
       return `Miete für ${F.name} (${x})`;
     }
     if (d.c !== undefined) return `Botenbrief: „${CARDS[d.c].text}“`;
@@ -2446,6 +2469,8 @@ const view = (() => {
       // Antwort auf dein Angebot kurz einblenden
       const ans = old && (st.ev || []).find(e => (e.k === 'accept' || e.k === 'decline') && e.to === c.me && e.s !== c.me);
       if (ans && ctx.toast) ctx.toast(`${c.nameOf(ans.s)} ${ans.k === 'accept' ? 'nimmt dein Angebot an' : 'lehnt dein Angebot ab'}.`);
+      const inf = old && (st.ev || []).find(e => e.k === 'teuer');
+      if (inf && ctx.toast) ctx.toast(`Teuerung! Alle Mieten kosten jetzt das ${factorText(inf.f)}-Fache.`);
       // Knöpfe erst nutzbar, wenn die Figur steht
       actions.classList.toggle('wait', delay > 0);
       if (delay > 0) at(delay, () => actions.classList.remove('wait'));
@@ -2510,7 +2535,9 @@ GameShell.start({
     <li><b>Handeln:</b> Biete anderen Felder und Taler an, sie nehmen an oder lehnen ab. Felder einer Gruppe mit Gebäuden kann man nicht handeln.</li></ul>
     <p>Musst du zahlen, öffnet sich das <b>Zahlfenster</b>: Es zeigt, an wen und wofür. Fehlt Geld, verpfände Felder oder reiße Gebäude ab –
     oder tippe auf <b>Automatisch</b>, dann wird das Günstigste zuerst verpfändet und verkauft. Reicht auch alles zusammen nicht, bist du pleite.</p>
-    <p>Bei „Bis Pleite“ gewinnt, wer übrig bleibt – sonst nach der letzten Runde das größte Vermögen (Bargeld, Felder, Gebäude).
+    <p>Bei „Bis Pleite“ gewinnt, wer übrig bleibt. Damit jede Partie ein Ende findet, gibt es dort die <b>Teuerung</b>:
+    Ab Runde ${INFL_FROM} steigen alle Mieten alle ${INFL_EVERY} Runden um die Hälfte.
+    Bei 15 oder 30 Runden gewinnt nach der letzten Runde das größte Vermögen (Bargeld, Felder, Gebäude).
     Danach zeigt die <b>Chronik</b>, wie sich das Vermögen entwickelt hat, und die Rekorde der Partie.</p>`,
   describe(prev, vis, ctx) {
     if (!prev || prev.moves === vis.moves) return '';
