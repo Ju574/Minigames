@@ -4,7 +4,7 @@
    Schwimmen (31) – Kartenspiel für 2 bis 6, 32 Karten (7 bis Ass).
    Jeder hat 3 Karten, 3 liegen offen auf dem Tisch. Wer dran ist, tauscht
    eine oder alle Karten, schiebt oder klopft. Zählt: höchste Summe einer Farbe,
-   Drilling = 30½, drei Asse = Feuer. Wer am Rundenende am wenigsten hat,
+   Drilling = 30½, drei Asse = Feuer (33). Wer am Rundenende am wenigsten hat,
    verliert ein Leben; nach drei Leben „schwimmt“ man, danach ist man raus.
    Gerüst: ../assets/shell.js (Gastgeber kennt alle Karten, Gäste nur ihre eigenen)
    ============================================================ */
@@ -213,7 +213,7 @@ const verb = (who, du, er) => (who === 'Du' ? `Du ${du}` : `${who} ${er}`);
 const livesText = l => (l < 0 ? 'raus' : l === 0 ? 'schwimmt' : '●'.repeat(l) + '○'.repeat(LIVES - l));
 const handText = h => {
   const v = handValue(h);
-  return v === 33 ? 'Feuer!' : v === 30.5 ? 'Drilling 30½' : `${v} ${SUITS[bestSuit(h)]}`;
+  return v === 33 ? 'Feuer · 33' : v === 30.5 ? 'Drilling 30½' : `${v} ${SUITS[bestSuit(h)]}`;
 };
 
 const view = (() => {
@@ -527,11 +527,11 @@ GameShell.start({
     return { out: st.lives[seat] < 0, sub: livesText(st.lives[seat]) };
   },
   rulesHtml: `<p>Jeder bekommt <b>3 Karten</b>, 3 weitere liegen offen auf dem Tisch. Ziel: möglichst viele Punkte in <b>einer Farbe</b>.
-    Ass 11, Bube/Dame/König/10 je 10, sonst der Zahlenwert. Drei gleiche Karten (Drilling) zählen 30½.</p>
+    Ass 11, Bube/Dame/König/10 je 10, sonst der Zahlenwert. Drei gleiche Karten (Drilling) zählen 30½, drei Asse (<b>Feuer</b>) zählen 33.</p>
     <ul><li><b>Tauschen:</b> eine deiner Karten antippen, dann eine Tischkarte (oder umgekehrt) – oder <b>alle drei</b> auf einmal tauschen.</li>
     <li><b>Schieben:</b> nichts tauschen. Schieben alle hintereinander, kommen neue Karten auf den Tisch.</li>
     <li><b>Klopfen:</b> statt zu tauschen. Danach hat jeder andere noch genau einen Zug.</li></ul>
-    <p>Wer <b>31</b> hat (z. B. Ass, König, 10 in einer Farbe), beendet die Runde sofort. <b>Feuer</b> (drei Asse) beendet sie auch – dann verlieren alle anderen ein Leben.</p>
+    <p>Wer <b>31</b> hat (z. B. Ass, König, 10 in einer Farbe), beendet die Runde sofort. <b>Feuer</b> (drei Asse, 33) beendet sie auch – dann verlieren alle anderen ein Leben.</p>
     <p>Am Rundenende verliert, wer am wenigsten hat, ein Leben (bei Gleichstand alle). Jeder hat 3 Leben, danach <b>schwimmt</b> man –
     wer dann noch einmal verliert, ist raus. Wer zuletzt übrig bleibt, gewinnt.</p>
     <p>Nur gegen den Computer oder online, damit niemand fremde Karten sieht.</p>`,
