@@ -46,13 +46,13 @@
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .35cqw;
   background: #2a2c31; color: var(--text); font: inherit; text-align: center; overflow: hidden; cursor: pointer;
   -webkit-tap-highlight-color: transparent; touch-action: manipulation;
-  transition: background-color .45s ease, filter .15s;
+  transition: background-color calc(.45s * var(--spd, 1)) ease, filter .15s;
 }
 @media (hover: hover) { .cell:hover { filter: brightness(1.18); } }
 .cell.corner { background: #34363d; }
 .cell.t-route, .cell.t-work { background: #2f2c29; }
 
-/* Farbstreifen der Städte zur Brettmitte hin, Häuser sitzen darauf */
+/* Farbstreifen der Städte zur Brettmitte hin */
 .cell .strip { position: absolute; display: none; align-items: center; justify-content: center; background: var(--gc); }
 .cell.t-town .strip { display: flex; }
 .cell.top .strip { left: 0; right: 0; bottom: 0; height: var(--sw); }
@@ -63,16 +63,24 @@
 .cell.t-town.bottom { padding-top: calc(var(--sw) + 2px); }
 .cell.t-town.right { padding-left: calc(var(--sw) + 2px); }
 .cell.t-town.left { padding-right: calc(var(--sw) + 2px); }
-.cell .bld { display: flex; align-items: center; gap: max(1px, .3cqw); }
-.cell.right .bld, .cell.left .bld { flex-direction: column; }
-.cell .bld i {
-  width: clamp(4px, 1.05cqw, 9px); aspect-ratio: 1; border-radius: 1px;
-  background: #fbf8f3; box-shadow: 0 0 0 1px rgba(0,0,0,.4);
-}
-.cell .bld i.burg {
-  width: clamp(9px, 2.3cqw, 20px); aspect-ratio: 4 / 3; border-radius: 0; box-shadow: none;
-  clip-path: polygon(0 100%, 0 0, 20% 0, 20% 30%, 40% 30%, 40% 0, 60% 0, 60% 30%, 80% 30%, 80% 0, 100% 0, 100% 100%);
-}
+/* Häuser und Burg stehen mitten im Feld; dafür tritt der Preis zurück */
+.cell .bldg { display: flex; align-items: flex-end; justify-content: center; gap: max(1px, .25cqw); line-height: 0; }
+.cell .bldg:empty { display: none; }
+.cell.built .pr { display: none; }
+.bldg svg, .fc-bld svg { display: block; height: auto; overflow: visible; filter: drop-shadow(0 1px 1px rgba(0,0,0,.75)); }
+.cell .bldg .house { width: clamp(8px, 2.7cqw, 22px); }
+.cell .bldg .castle { width: clamp(20px, 6cqw, 50px); }
+.house .rf { fill: #b4513f; }
+.house .ch { fill: #7e3427; }
+.house .wl { fill: #efe5d0; }
+.house .dr { fill: #5a3b28; }
+.house .wn { fill: #e9c46a; }
+.castle .st { fill: #ddd6c7; }
+.castle .st2 { fill: #b5ad9c; }
+.castle .gt { fill: #3a2e26; }
+.castle .wn { fill: #4a3a2e; }
+.castle .fp { fill: none; stroke: #3a2e26; stroke-width: .9; }
+.castle .fl { fill: var(--oc, var(--accent-hi)); }
 
 .cell .ic { font-size: clamp(11px, 3cqw, 26px); line-height: 1; }
 .cell.corner .ic { font-size: clamp(16px, 4.8cqw, 40px); }
@@ -102,30 +110,32 @@
 .cell.mort::after {
   content: ''; position: absolute; inset: 0; pointer-events: none;
   background: repeating-linear-gradient(45deg, rgba(0,0,0,.55) 0 3px, transparent 3px 7px);
-  animation: fadeIn .45s ease-out;
+  animation: fadeIn calc(.45s * var(--spd, 1)) ease-out;
 }
 @keyframes fadeIn { from { opacity: 0; } }
 /* Kauf: Fähnchen wird gesteckt, Feld leuchtet kurz in Spielerfarbe */
 .cell.top .flag, .cell.left .flag { transform-origin: 0 0; }
 .cell.right .flag { transform-origin: 100% 0; }
 .cell.bottom .flag { transform-origin: 0 100%; }
-.cell.claim { z-index: 2; animation: claimGlow 1s ease-out; }
-.cell.claim .flag { animation: flagIn .6s cubic-bezier(.3, 1.7, .5, 1); }
+.cell.claim { z-index: 2; animation: claimGlow calc(1s * var(--spd, 1)) ease-out; }
+.cell.claim .flag { animation: flagIn calc(.6s * var(--spd, 1)) cubic-bezier(.3, 1.7, .5, 1); }
 @keyframes claimGlow {
   0% { box-shadow: inset 0 0 0 2px var(--oc), 0 0 0 0 var(--oc); filter: brightness(1.5); }
   35% { box-shadow: inset 0 0 0 3px var(--oc), 0 0 18px 4px var(--oc); }
   100% { box-shadow: inset 0 0 0 2px var(--oc), 0 0 0 0 transparent; filter: none; }
 }
 @keyframes flagIn { 0% { transform: scale(0); } 100% { transform: none; } }
-/* Bau: Haus oder Burg fällt von oben auf den Streifen */
-.cell .bld i.pop { animation: popIn .6s cubic-bezier(.3, 1.8, .5, 1); }
+/* Bau: Haus oder Burg fällt von oben ins Feld */
+.cell .bldg svg.pop { animation: popIn calc(.6s * var(--spd, 1)) cubic-bezier(.3, 1.8, .5, 1); transform-origin: 50% 100%; }
 @keyframes popIn { 0% { opacity: 0; transform: translateY(-260%) scale(.4); } 45% { opacity: 1; } 100% { transform: none; } }
 .cell.sel { outline: 2px solid #f8f6f2; outline-offset: -2px; z-index: 1; filter: brightness(1.12); }
 
 /* ---------- Mitte ---------- */
 .mid {
   grid-area: 2 / 2 / 9 / 9; position: relative; min-width: 0; min-height: 0; overflow: hidden;
-  display: flex; flex-direction: column; align-items: center; gap: 1.3cqw; padding: 2.2cqw 2.6cqw;
+  --tb: clamp(24px, 4.4cqw, 32px);
+  display: flex; flex-direction: column; align-items: center; gap: 1.3cqw;
+  padding: 2.2cqw 2.6cqw calc(var(--tb) + 2.2cqw + 4px);
   border-radius: 8px; background: radial-gradient(ellipse at 50% 18%, #3b2129 0%, #1d1e22 70%);
 }
 /* Burg als Wasserzeichen */
@@ -136,8 +146,8 @@
 .mid > * { position: relative; }
 .turnline { display: flex; align-items: center; gap: .5em; font-size: clamp(.84rem, 2.4cqw, 1.2rem); font-weight: 750; line-height: 1.2; text-align: center; }
 .turnline .pawn { width: 1.05em; }
-.turnline.swap { animation: turnIn .5s cubic-bezier(.3, 1.4, .5, 1) backwards; }
-.turnline.swap .pawn { animation: pawnWave .7s ease-out backwards; animation-delay: inherit; }
+.turnline.swap { animation: turnIn calc(.5s * var(--spd, 1)) cubic-bezier(.3, 1.4, .5, 1) backwards; }
+.turnline.swap .pawn { animation: pawnWave calc(.7s * var(--spd, 1)) ease-out backwards; animation-delay: inherit; }
 @keyframes turnIn { from { opacity: 0; transform: translateY(-10px) scale(.94); } }
 @keyframes pawnWave { 0% { transform: translateY(-40%) rotate(-12deg); } 40% { transform: translateY(0) rotate(8deg); } 70% { transform: rotate(-4deg); } 100% { transform: none; } }
 .mid .round { font-size: clamp(.6rem, 1.35cqw, .78rem); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text-dim); }
@@ -151,7 +161,7 @@
 .die.blank { opacity: .2; }
 .die { transition: box-shadow .3s; }
 /* Wurf: Würfel kullern mit Sprüngen über den Tisch, dann federn sie aus */
-.dice.roll .die { animation: dieTumble .52s cubic-bezier(.25, .7, .4, 1); }
+.dice.roll .die { animation: dieTumble calc(.52s * var(--spd, 1)) cubic-bezier(.25, .7, .4, 1); }
 .dice.roll .die + .die { animation-name: dieTumble2; }
 @keyframes dieTumble {
   0% { transform: translate(-120%, -70%) rotate(-280deg) scale(.55); }
@@ -169,7 +179,7 @@
   86% { transform: translate(0, 0) rotate(-4deg); }
   100% { transform: none; }
 }
-.dice.settle .die { animation: dieSettle .38s ease-out; }
+.dice.settle .die { animation: dieSettle calc(.38s * var(--spd, 1)) ease-out; }
 @keyframes dieSettle { 35% { transform: scale(1.16); } 100% { transform: none; } }
 .dice.pasch .die { box-shadow: 0 0 0 2px var(--gold), 0 0 16px rgba(226, 194, 117, .6); }
 .letter {
@@ -183,8 +193,8 @@
   background: radial-gradient(circle at 38% 35%, #c4425f, #8a1f36 60%, #5e1324);
   box-shadow: inset 0 0 0 2px rgba(0,0,0,.18), 0 2px 4px rgba(0,0,0,.4);
 }
-.letter.show { animation: unroll .6s cubic-bezier(.25, 1.25, .4, 1) backwards; }
-.letter.show::after { animation: sealIn .5s cubic-bezier(.3, 1.8, .5, 1) backwards; animation-delay: inherit; }
+.letter.show { animation: unroll calc(.6s * var(--spd, 1)) cubic-bezier(.25, 1.25, .4, 1) backwards; }
+.letter.show::after { animation: sealIn calc(.5s * var(--spd, 1)) cubic-bezier(.3, 1.8, .5, 1) backwards; animation-delay: inherit; }
 @keyframes unroll { 0% { opacity: 0; transform: perspective(600px) rotateX(-85deg) scaleY(.5); } 45% { opacity: 1; } 100% { transform: none; } }
 @keyframes sealIn { 0%, 50% { opacity: 0; transform: scale(2.4); } 100% { opacity: 1; transform: none; } }
 .letter b { display: block; padding-right: 1.8em; font-size: .85em; letter-spacing: .08em; text-transform: uppercase; color: #7a2a35; margin-bottom: 2px; }
@@ -192,7 +202,7 @@
   width: 100%; max-width: 460px; flex: none; display: grid; gap: 4px; padding: 6px 8px; border-radius: 8px;
   background: rgba(10,10,12,.55); border: 1px solid #5a4a2a;
 }
-.deal.show { animation: dealIn .5s cubic-bezier(.3, 1.5, .5, 1) backwards; }
+.deal.show { animation: dealIn calc(.5s * var(--spd, 1)) cubic-bezier(.3, 1.5, .5, 1) backwards; }
 @keyframes dealIn { from { opacity: 0; transform: scale(.85); } }
 @keyframes letterIn { from { opacity: 0; transform: translateY(6px) rotate(-2deg); } to { opacity: 1; transform: none; } }
 .deal > b { font-size: clamp(.58rem, 1.3cqw, .74rem); letter-spacing: .08em; text-transform: uppercase; color: var(--gold); text-align: center; }
@@ -205,7 +215,7 @@
 .log:not(.final) li:nth-child(n+4) { display: none; }
 @container (min-width: 560px) { .log:not(.final) li:nth-child(n+4) { display: -webkit-box; } }
 .log li:first-child { color: var(--text); }
-.log li.new { animation: logIn .45s ease-out backwards; }
+.log li.new { animation: logIn calc(.45s * var(--spd, 1)) ease-out backwards; }
 @keyframes logIn { from { opacity: 0; transform: translateY(-8px); } }
 .log li i { display: inline-block; width: .65em; height: .65em; margin-right: 6px; border-radius: 50%; background: var(--pc); vertical-align: .05em; }
 .log.final { max-width: 300px; gap: 6px; font-size: clamp(.78rem, 1.9cqw, 1rem); color: var(--text); }
@@ -215,13 +225,29 @@
 .log.final li > span:not(.pawn) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .log.final li:nth-child(2) { color: var(--ok); font-weight: 700; }
 
+/* Tempo der Animationen: unten in der Brettmitte */
+.mid > .tempo {
+  position: absolute; z-index: 2; left: 50%; bottom: 1.6cqw; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 2px; padding: 2px 2px 2px 8px; border-radius: 999px;
+  background: rgba(12, 12, 14, .7); border: 1px solid var(--border);
+  font-size: clamp(.62rem, 1.45cqw, .8rem); white-space: nowrap;
+}
+.tempo > span { margin-right: 4px; color: var(--text-dim); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; font-size: .9em; }
+.tempo button {
+  min-height: var(--tb); padding: 0 clamp(7px, 1.6cqw, 12px); border: 0; border-radius: 999px;
+  background: none; color: var(--text-dim); font: inherit; font-weight: 600; cursor: pointer;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+}
+@media (hover: hover) { .tempo button:hover { color: var(--text); } }
+.tempo button.on { background: var(--accent); color: #fff; }
+
 /* ---------- Figuren ---------- */
 .pawn { display: inline-flex; flex: none; width: 18px; }
 .pawn svg { display: block; width: 100%; height: auto; fill: var(--pc); stroke: rgba(248,246,242,.9); stroke-width: 1.5; overflow: visible; }
 .tokens { position: absolute; inset: 4px; pointer-events: none; }
 .token {
   position: absolute; z-index: 3; width: clamp(13px, 3.5cqw, 30px);
-  transform: translate(-50%, -60%); transition: left .14s linear, top .14s linear, opacity .6s, scale .6s;
+  transform: translate(-50%, -60%); transition: left calc(.14s * var(--spd, 1)) linear, top calc(.14s * var(--spd, 1)) linear, opacity .6s, scale .6s;
 }
 .token .tk { display: block; transform-origin: 50% 100%; filter: drop-shadow(0 1px 1.5px rgba(0,0,0,.7)); }
 .token .tk-sh {
@@ -235,14 +261,14 @@
 .token.turn .tk-sh { animation: shBob 1.1s ease-in-out infinite; }
 .token.moving, .token.fly { z-index: 6; }
 .token.moving .tk, .token.moving .tk-sh, .token.fly .tk, .token.fly .tk-sh { animation: none; }
-.token.fly { transition: left .52s cubic-bezier(.45, 0, .3, 1), top .52s cubic-bezier(.45, 0, .3, 1); }
+.token.fly { transition: left calc(.52s * var(--spd, 1)) cubic-bezier(.45, 0, .3, 1), top calc(.52s * var(--spd, 1)) cubic-bezier(.45, 0, .3, 1); }
 .token.out { opacity: 0; scale: .2; }
 @keyframes tkBob { 50% { transform: translateY(-26%); } }
 @keyframes shBob { 50% { transform: scale(.7); opacity: .55; } }
 .ripple {
   position: absolute; z-index: 2; width: 9cqw; aspect-ratio: 1; border-radius: 50%; pointer-events: none;
   border: 2px solid var(--pc); box-shadow: 0 0 10px var(--pc);
-  transform: translate(-50%, -50%) scale(.3); opacity: .9; animation: ripple .8s ease-out forwards;
+  transform: translate(-50%, -50%) scale(.3); opacity: .9; animation: ripple calc(.8s * var(--spd, 1)) ease-out forwards;
 }
 @keyframes ripple { to { transform: translate(-50%, -50%) scale(1.5); opacity: 0; } }
 .float {
@@ -250,10 +276,10 @@
   transform: translate(-50%, -50%); pointer-events: none; white-space: nowrap;
   padding: 2px 8px 2px 4px; border-radius: 999px; background: rgba(0,0,0,.82); box-shadow: 0 2px 8px rgba(0,0,0,.5);
   font-size: clamp(.72rem, 1.9cqw, 1rem); font-weight: 800;
-  animation: floatUp 1.6s cubic-bezier(.2, .8, .3, 1) forwards;
+  animation: floatUp calc(1.6s * var(--spd, 1)) cubic-bezier(.2, .8, .3, 1) forwards;
 }
 .float .coin { width: 1.05em; height: 1.05em; }
-.float.plus .coin { animation: coinSpin .8s ease-out; }
+.float.plus .coin { animation: coinSpin calc(.8s * var(--spd, 1)) ease-out; }
 .float.plus { color: #8fd6a8; }
 .float.minus { color: #ff9aa9; }
 @keyframes floatUp {
@@ -275,8 +301,8 @@
   transition: background-color .35s, box-shadow .35s, border-color .35s, opacity .6s;
 }
 .pl-cash { font-variant-numeric: tabular-nums; }
-.pl.gain .pl-cash { animation: cashUp 1.1s ease-out; }
-.pl.loss .pl-cash { animation: cashDown 1.1s ease-out; }
+.pl.gain .pl-cash { animation: cashUp calc(1.1s * var(--spd, 1)) ease-out; }
+.pl.loss .pl-cash { animation: cashDown calc(1.1s * var(--spd, 1)) ease-out; }
 @keyframes cashUp { 0%, 65% { color: #8fd6a8; text-shadow: 0 0 10px rgba(143, 214, 168, .7); } }
 @keyframes cashDown { 0%, 65% { color: #ff9aa9; text-shadow: 0 0 10px rgba(255, 154, 169, .6); } }
 .pl .pawn { grid-row: 1 / 3; width: 22px; }
@@ -287,7 +313,7 @@
 .pl-sub:not(:empty)::before { content: '· '; }
 .pl.active {
   background: color-mix(in srgb, var(--pc) 24%, var(--surface)); border-color: var(--pc);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--pc) 40%, transparent); animation: plOn .6s ease-out;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--pc) 40%, transparent); animation: plOn calc(.6s * var(--spd, 1)) ease-out;
 }
 @keyframes plOn { 30% { transform: scale(1.04); box-shadow: 0 0 0 5px color-mix(in srgb, var(--pc) 45%, transparent); } }
 .pl.active .pl-sub { color: var(--text); }
@@ -321,6 +347,8 @@
   border: 1px solid var(--accent-hi); border-radius: 12px; background: var(--accent-soft);
 }
 .ob-head { font-size: .93rem; }
+/* Handy: beim Angebot Annehmen über die ganze Breite, damit „Gegenvorschlag“ Platz hat */
+@media (max-width: 520px) { .hh-actions:has(.offer-box) .btn.primary { flex-basis: 100%; } }
 
 /* ---------- Karten: Felder und Taler ---------- */
 .fcard {
@@ -336,12 +364,9 @@
 .fc-val { font-weight: 700; color: var(--gold); }
 .fcard.mort { background: repeating-linear-gradient(45deg, rgba(0,0,0,.28) 0 4px, transparent 4px 9px), var(--surface-2); }
 .fcard.mort .fc-val { color: #ff9aa9; }
-.fc-bld { display: flex; gap: 2px; flex: none; }
-.fc-bld i { width: 7px; height: 7px; border-radius: 1px; background: #f2efe9; }
-.fc-bld i.burg {
-  width: 14px; height: 10px; border-radius: 0;
-  clip-path: polygon(0 100%, 0 0, 20% 0, 20% 30%, 40% 30%, 40% 0, 60% 0, 60% 30%, 80% 30%, 80% 0, 100% 0, 100% 100%);
-}
+.fc-bld { display: flex; align-items: flex-end; gap: 1px; flex: none; }
+.fc-bld .house { width: 11px; }
+.fc-bld .castle { width: 21px; }
 .fcard.cash {
   display: flex; align-items: center; gap: 8px; padding: 8px 10px;
   border-color: #6d5a26; background: linear-gradient(160deg, #3d3421, #2a251a);
@@ -420,6 +445,8 @@ button.fcard { cursor: pointer; transition: border-color .15s, background-color 
 
 /* ---------- Handeln (Dialog) ---------- */
 .trade-dlg { width: min(640px, calc(100vw - 24px)); max-height: calc(100vh - 40px); overflow: auto; }
+.trade-dlg h2 { margin-bottom: 6px; }
+.trade-dlg .tr-with { margin: 0 0 12px; font-size: .9rem; }
 .tr-partners { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 6px; margin-bottom: 12px; }
 .tr-partners button {
   display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 8px; row-gap: 0;
@@ -448,9 +475,73 @@ button.fcard { cursor: pointer; transition: border-color .15s, background-color 
 .tr-sum > b { font-size: .74rem; letter-spacing: .08em; text-transform: uppercase; color: var(--text-dim); }
 .trade-dlg .tr-msg { min-height: 1.3em; margin: 12px 0 6px; color: var(--accent-hi); font-size: .88rem; }
 
+/* ---------- Angebot an dich (großes Fenster) ---------- */
+.offer-dlg {
+  width: min(580px, calc(100vw - 16px)); max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); overflow: auto;
+  padding: 0; border: 2px solid var(--pc); border-radius: 18px;
+  box-shadow: 0 24px 70px rgba(0,0,0,.65), 0 0 44px color-mix(in srgb, var(--pc) 35%, transparent);
+}
+.offer-dlg[open] { animation: offerIn .5s cubic-bezier(.3, 1.5, .5, 1); }
+.offer-dlg::backdrop { background: rgba(0,0,0,.72); }
+@keyframes offerIn { 0% { opacity: 0; transform: scale(.7) translateY(30px); } 60% { opacity: 1; } 100% { transform: none; } }
+.offer-dlg form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 0 18px 14px; }
+.od-head {
+  display: flex; align-items: center; gap: 14px; margin: 0 -18px; padding: 16px 18px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--pc) 32%, var(--surface)) 0%, var(--surface) 75%);
+  border-bottom: 1px solid var(--border);
+}
+.od-head .pawn.big { width: 38px; }
+.offer-dlg[open] .od-head .pawn.big { animation: pawnWave .9s ease-out .15s backwards; }
+.od-head small { display: block; font-size: .74rem; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; color: var(--gold); }
+.offer-dlg .od-head h2 { margin: 2px 0 0; font-size: 1.32rem; line-height: 1.2; }
+.od-body { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; align-items: stretch; }
+.od-body section { display: grid; align-content: start; gap: 8px; padding: 10px; border-radius: 12px; background: var(--surface-2); }
+.od-body section.get { box-shadow: inset 0 0 0 1px rgba(79, 157, 117, .7); }
+.od-body section.give { box-shadow: inset 0 0 0 1px rgba(194, 55, 91, .65); }
+.offer-dlg .od-body h3 { margin: 0; font-size: .8rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.od-body .get h3 { color: #8fd6a8; }
+.od-body .give h3 { color: #ff9aa9; }
+.od-list { display: grid; gap: 6px; }
+.od-list .fcard { padding: 13px 11px 8px; }
+.od-list .fc-band { height: 7px; }
+.od-list .fc-top b { font-size: 1.02rem; }
+.od-list .fc-sub { font-size: .8rem; }
+.od-list .fcard.cash { padding: 11px 12px; }
+.od-list .fcard.cash b { font-size: 1.2rem; }
+.od-list .coin { width: 22px; height: 22px; }
+.od-swap { align-self: center; font-size: 1.7rem; color: var(--gold); }
+@media (max-width: 470px) {
+  .od-body { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .od-swap { justify-self: center; font-size: 1.3rem; line-height: 1; transform: rotate(90deg); }
+  .offer-dlg .od-head h2 { font-size: 1.15rem; }
+  .offer-dlg form { gap: 12px; padding: 0 14px 12px; }
+  .od-head { margin: 0 -14px; padding: 14px; }
+  /* Annehmen groß oben, darunter Gegenvorschlag und Ablehnen */
+  .od-btns { flex-wrap: wrap; }
+  .od-btns .btn.primary { order: -1; flex-basis: 100%; }
+}
+.od-info { display: grid; gap: 6px; }
+.od-info:empty { display: none; }
+.offer-dlg .od-info p { margin: 0; font-size: .88rem; }
+.od-cash { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.offer-dlg .od-cash { color: var(--text); }
+.od-cash b.up { color: #8fd6a8; }
+.od-cash b.down { color: #ff9aa9; }
+.od-hint { padding: 7px 10px; border-radius: 8px; background: var(--surface-2); }
+.offer-dlg .od-hint.good { background: rgba(79, 157, 117, .16); color: #a8e0bd; }
+.offer-dlg .od-hint.warn { background: var(--accent-soft); color: #ffb3c1; }
+.od-btns { display: flex; gap: 8px; }
+.od-btns .btn { flex: 1 1 0; min-width: 0; min-height: 50px; padding: 10px 6px; }
+.od-btns .btn.primary { flex-grow: 1.5; font-size: 1.05rem; }
+.od-later {
+  justify-self: center; padding: 6px 10px; border: 0; background: none; color: var(--text-dim);
+  font: inherit; font-size: .84rem; text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .offer-dlg[open], .offer-dlg[open] .od-head .pawn.big,
   .token.turn .tk, .token.turn .tk-sh, .dice.roll .die, .dice.settle .die, .letter.show, .letter.show::after, .deal.show, .float,
-  .float .coin, .ripple, .cell.claim, .cell.claim .flag, .cell .bld i.pop, .cell.mort::after, .turnline.swap, .turnline.swap .pawn,
+  .float .coin, .ripple, .cell.claim, .cell.claim .flag, .cell .bldg svg.pop, .cell.mort::after, .turnline.swap, .turnline.swap .pawn,
   .log li.new, .pl.active, .pl.gain .pl-cash, .pl.loss .pl-cash { animation: none; }
   .ripple { display: none; }
   .token, .pl, .cell, .hh-actions, button.fcard { transition: none; }

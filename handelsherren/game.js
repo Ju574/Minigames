@@ -16,6 +16,12 @@ const MAX_LEVEL = 4;               // 1–3 Häuser, 4 = Burg
 const RENT_MULT = [1, 2, 5, 14, 30, 45];   // einzeln, ganze Gruppe, 1–3 Häuser, Burg
 const STEP_MS = 140;               // Dauer eines Feldschritts in der Animation
 const ROLL_MS = 520;               // so lange rollen die Würfel, bevor die Figur losläuft
+const MAX_COUNTER = 4;             // so oft darf bei einem Handel hin und her gegengeboten werden
+// Tempo der Animationen (auf diesem Gerät gespeichert): Faktor auf alle Dauern, 1 = schnellste Stufe
+const TEMPOS = { 1: { f: 2.2, name: 'Langsam' }, 2: { f: 1.5, name: 'Mittel' }, 3: { f: 1, name: 'Schnell' } };
+let tempo = 2;
+try { const t = Number(localStorage.getItem('handelsherren.tempo')); if (TEMPOS[t]) tempo = t; } catch (e) { /* ohne Speicher: Mittel */ }
+const speed = () => TEMPOS[tempo].f;
 const N_FIELDS = 32;
 
 const GROUPS = {
@@ -369,6 +375,15 @@ const engine = {
       case 'offer': return (ph === 'roll' || ph === 'act') && st.offers < 3 && offerOk(st, seat, m);
       case 'accept': return ph === 'trade' && !!st.trade && st.trade.to === seat && offerOk(st, st.trade.from, Object.assign({}, st.trade));
       case 'decline': return ph === 'trade' && !!st.trade && st.trade.to === seat;
+      case 'counter': {
+        const T = st.trade;
+        if (ph !== 'trade' || !T || T.to !== seat || (T.round || 0) >= MAX_COUNTER) return false;
+        const c = { to: T.from, give: m.give, get: m.get, gc: m.gc, wc: m.wc };
+        if (!offerOk(st, seat, c)) return false;
+        // genau das gespiegelte Angebot wäre kein Gegenvorschlag, sondern ein Annehmen
+        const same = (a, b) => a.length === b.length && a.every(x => b.includes(x));
+        return !(same(c.give, T.get) && same(c.get, T.give) && c.gc === T.wc && c.wc === T.gc);
+      }
       default: return false;
     }
   },
@@ -395,7 +410,7 @@ const engine = {
       case 'mort': st.mort[m.f] = true; st.cash[s] += mortValue(m.f); ev(st, { k: 'mort', s, f: m.f, amt: mortValue(m.f) }); break;
       case 'unmort': st.cash[s] -= unmortCost(m.f); st.mort[m.f] = false; ev(st, { k: 'unmort', s, f: m.f, amt: unmortCost(m.f) }); break;
       case 'offer':
-        st.trade = { from: s, to: m.to, give: m.give.slice(), get: m.get.slice(), gc: m.gc, wc: m.wc, ret: st.phase };
+        st.trade = { from: s, to: m.to, give: m.give.slice(), get: m.get.slice(), gc: m.gc, wc: m.wc, ret: st.phase, owner: s, round: 0 };
         st.phase = 'trade'; st.turn = m.to; st.offers++;
         ev(st, { k: 'offer', s, to: m.to, T: Object.assign({}, st.trade) });
         break;
@@ -406,7 +421,7 @@ const engine = {
         st.cash[T.from] += T.wc - T.gc;
         st.cash[T.to] += T.gc - T.wc;
         ev(st, { k: 'accept', s: T.to, to: T.from, T });
-        st.turn = T.from; st.phase = T.ret; st.trade = null;
+        st.turn = T.owner !== undefined ? T.owner : T.from; st.phase = T.ret; st.trade = null;
         break;
       }
       case 'decline': {
@@ -414,7 +429,16 @@ const engine = {
         ev(st, { k: 'decline', s: T.to, to: T.from });
         st.tried.push({ key: tradeKey(T), r: st.round });
         if (st.tried.length > 16) st.tried.shift();
-        st.turn = T.from; st.phase = T.ret; st.trade = null;
+        st.turn = T.owner !== undefined ? T.owner : T.from; st.phase = T.ret; st.trade = null;
+        break;
+      }
+      case 'counter': {
+        // Der Gefragte dreht das Angebot um und ändert es; der Zug gehört weiter dem, der dran ist
+        const T = st.trade;
+        st.trade = { from: s, to: T.from, give: m.give.slice(), get: m.get.slice(), gc: m.gc, wc: m.wc,
+          ret: T.ret, owner: T.owner !== undefined ? T.owner : T.from, round: (T.round || 0) + 1 };
+        st.turn = T.from;
+        ev(st, { k: 'counter', s, to: T.from, T: Object.assign({}, st.trade) });
         break;
       }
       case 'end': nextTurn(st); break;
@@ -444,9 +468,9 @@ const engine = {
       if (e.k === 'move') wait += Math.min(Math.abs(e.steps), 14) * STEP_MS + 180;
       if (e.k === 'card') wait += 1500;
       if (e.k === 'jail') wait += 700;
-      if (e.k === 'offer' || e.k === 'accept') wait += 500;
+      if (e.k === 'offer' || e.k === 'counter' || e.k === 'accept') wait += 500;
     });
-    wait = Math.min(wait, 4000);
+    wait = Math.min(wait * speed(), 4000 * speed());
     return wait ? new Promise(res => setTimeout(() => res(m), wait)) : m;
   },
 };
@@ -490,6 +514,26 @@ function aiAccepts(st, level) {
   const v = tradeValue(st, T, T.to, T.from, oppK(st, level));
   if (level === 'leicht') return v > -40 && Math.random() < 0.85;
   return v > (level === 'schwer' ? 30 : 10);
+}
+
+// Fehlt dem Computer bei einem Angebot nur etwas, verlangt er mehr Taler bzw. gibt weniger
+function aiCounter(st, s, level) {
+  const T = st.trade;
+  if (level === 'leicht' || (T.round || 0) >= MAX_COUNTER - 1) return null;
+  const other = T.from, k = oppK(st, level);
+  const need = (level === 'schwer' ? 30 : 10) + 10 - tradeValue(st, T, s, other, k);
+  if (need <= 0) return null;
+  const extra = Math.ceil(need / (1 + k) / 10) * 10;
+  const size = [...T.give, ...T.get].reduce((a, f) => a + FIELDS[f].p, 0) + T.gc + T.wc;
+  if (extra > Math.max(150, size * 0.6)) return null;          // zu weit auseinander: lieber ablehnen
+  const c = { t: 'counter', give: T.get.slice(), get: T.give.slice(), gc: T.wc, wc: T.gc };
+  const less = Math.min(c.gc, extra);
+  c.gc -= less;
+  c.wc += extra - less;
+  if (c.wc > st.cash[other]) return null;
+  const C = { from: s, to: other, give: c.give, get: c.get, gc: c.gc, wc: c.wc };
+  if (tradeValue(st, C, other, s, 0.5) < -40) return null;      // für den anderen kaum annehmbar
+  return engine.valid(st, s, c) ? c : null;
 }
 
 function maxOppRent(st, s) {
@@ -605,7 +649,10 @@ function aiManage(st, s, level, res) {
 
 function aiMove(st, s, level) {
   const ph = st.phase;
-  if (ph === 'trade') return { t: aiAccepts(st, level) ? 'accept' : 'decline' };
+  if (ph === 'trade') {
+    if (aiAccepts(st, level)) return { t: 'accept' };
+    return aiCounter(st, s, level) || { t: 'decline' };
+  }
   const res = aiReserve(st, s, level);
   if (ph === 'buy') return aiBuy(st, s, level, res);
   const m = aiManage(st, s, level, res);
@@ -622,6 +669,8 @@ function aiMove(st, s, level) {
 }
 
 /* ---------- Texte ---------- */
+// Wem gehört der Zug? Während eines Handels der, der ihn begonnen hat
+const turnOwner = st => (st.phase === 'trade' && st.trade ? (st.trade.owner !== undefined ? st.trade.owner : st.trade.from) : st.turn);
 const V = (who, du, er) => (who === 'Du' ? `Du ${du}` : `${who} ${er}`);
 const dat = (nameOf, s) => { const n = nameOf(s); return n === 'Du' ? 'dir' : n; };
 const akk = (nameOf, s) => { const n = nameOf(s); return n === 'Du' ? 'dich' : n; };
@@ -682,6 +731,7 @@ function describeEvents(evs, nameOf) {
       case 'offer': out.push(V(who, 'machst', 'macht') + ` ${dat(nameOf, e.to)} ein Angebot.`); break;
       case 'accept': out.push(V(who, 'nimmst', 'nimmt') + ` das Angebot an: ${tradeText(e.T, nameOf)}.`); break;
       case 'decline': out.push(V(who, 'lehnst', 'lehnt') + ' das Angebot ab.'); break;
+      case 'counter': out.push(V(who, 'machst', 'macht') + ` ${dat(nameOf, e.to)} einen Gegenvorschlag: ${tradeText(e.T, nameOf)}.`); break;
       case 'pay': out.push(V(who, 'zahlst', 'zahlt') + ` ${dat(nameOf, e.to)} ${fmt(e.amt)}.`); break;
       case 'skip': out.push(V(who, 'setzt', 'setzt') + ' diesmal aus.'); break;
       case 'over': out.push('Die letzte Runde ist gespielt.'); break;
@@ -712,6 +762,10 @@ const trackSize = k => (k === 1 || k === 9 ? RING : 1);
 const trackPos = (k, d) => `calc((100% - ${8 * GAP}px) * ${((trackMid(k) + d * trackSize(k)) / TOTAL).toFixed(4)} + ${(k - 1) * GAP}px)`;
 const ROUTE_C = '#8a6a4a', WORK_C = '#6d7885';
 const fieldColor = f => (FIELDS[f].g ? GROUPS[FIELDS[f].g].color : FIELDS[f].t === 'route' ? ROUTE_C : WORK_C);
+// Kleine Häuser (Fachwerk mit Ziegeldach) und eine Burg mit Fahne in der Farbe des Besitzers
+const HOUSE = '<svg class="house" viewBox="0 0 14 14" aria-hidden="true"><path class="rf" d="M7 .9 13.5 6.6H.5z"/><path class="ch" d="M9.8 1.8h1.6v3.2L9.8 3.6z"/><rect class="wl" x="2" y="6.1" width="10" height="7.3" rx=".5"/><path class="dr" d="M5.7 13.4V10.3a1.3 1.3 0 0 1 2.6 0v3.1z"/><rect class="wn" x="2.9" y="7.5" width="1.9" height="1.7" rx=".3"/><rect class="wn" x="9.2" y="7.5" width="1.9" height="1.7" rx=".3"/></svg>';
+const CASTLE = '<svg class="castle" viewBox="0 0 28 24" aria-hidden="true"><path class="fp" d="M14 .4v6.4"/><path class="fl" d="M14.3 .6 19.6 2.2 14.3 3.8z"/><path class="st2" d="M7.5 23.6V11h1.7v1.6h1.8V11h1.8v1.6h2.4V11h1.8v1.6h1.8V11h1.7v12.6z"/><path class="st" d="M1 23.6V6.2h1.8v1.9h1.6V6.2h1.8v1.9h1.6V6.2h1.8v17.4zM18.4 23.6V6.2h1.8v1.9h1.6V6.2h1.8v1.9h1.6V6.2H27v17.4zM11.3 23.6V7.6h1.6v1.7h2.2V7.6h1.6v16z"/><path class="gt" d="M11.6 23.6v-4.8a2.4 2.4 0 0 1 4.8 0v4.8z"/><rect class="wn" x="4.1" y="11.5" width="1.6" height="2.6" rx=".8"/><rect class="wn" x="22.3" y="11.5" width="1.6" height="2.6" rx=".8"/></svg>';
+const buildingsHtml = l => (l >= MAX_LEVEL ? CASTLE : HOUSE.repeat(l));
 const PAWN = '<svg viewBox="0 0 20 24" aria-hidden="true"><path d="M10 1.6a4.6 4.6 0 0 1 2.6 8.4c2.4 1.6 3.9 4.9 3.9 9.4H3.5c0-4.5 1.5-7.8 3.9-9.4A4.6 4.6 0 0 1 10 1.6z"/><rect x="2.2" y="19.4" width="15.6" height="3.4" rx="1.7"/></svg>';
 
 const view = (() => {
@@ -721,7 +775,8 @@ const view = (() => {
   let current = null, prev = null, sel = -1, fieldsOf = null;
   let lastOwner = null, lastLevel = null, lastActive = -1;
   let plEls = [], shownCash = [], cashRun = [];
-  const T = { dlg: null, partner: -1, give: new Set(), get: new Set() };
+  const T = { dlg: null, partner: -1, give: new Set(), get: new Set(), mode: 'offer' };
+  const O = { dlg: null, key: '' };
 
   function make(tag, cls, html) {
     const e = document.createElement(tag);
@@ -763,12 +818,12 @@ const view = (() => {
       b.style.gridArea = `${r} / ${col}`;
       if (F.g) b.style.setProperty('--gc', GROUPS[F.g].color);
       // feste Texte aus dem Spiel selbst, keine Eingaben
-      b.innerHTML = `<i class="strip"><span class="bld"></span></i><span class="ic">${F.icon || ''}</span><span class="nm">${F.hy}</span>`
+      b.innerHTML = `<i class="strip"></i><span class="ic">${F.icon || ''}</span><span class="nm">${F.hy}</span><span class="bldg"></span>`
         + (F.p ? `<span class="pr">${F.p}<small> T</small></span>` : '') + '<i class="flag"></i>';
       b.setAttribute('aria-label', F.name);
       b.addEventListener('click', () => select(i));
       board.appendChild(b);
-      cells.push({ b, bld: b.querySelector('.bld') });
+      cells.push({ b, bld: b.querySelector('.bldg') });
     });
     const mid = make('div', 'mid');
     turnEl = make('div', 'turnline');
@@ -784,7 +839,19 @@ const view = (() => {
     dealEl = make('div', 'deal');
     dealEl.hidden = true;
     logEl = make('ol', 'log');
-    mid.append(turnEl, roundEl, diceEl, letterEl, dealEl, logEl);
+    const tempoEl = make('div', 'tempo');
+    tempoEl.setAttribute('role', 'group');
+    tempoEl.setAttribute('aria-label', 'Tempo der Animationen');
+    tempoEl.appendChild(make('span', '', 'Tempo'));
+    [1, 2, 3].forEach(k => {
+      const b = make('button');
+      b.type = 'button';
+      b.dataset.t = String(k);
+      b.textContent = TEMPOS[k].name;
+      b.addEventListener('click', () => setTempo(k));
+      tempoEl.appendChild(b);
+    });
+    mid.append(turnEl, roundEl, diceEl, letterEl, dealEl, logEl, tempoEl);
     board.appendChild(mid);
     tokensEl = make('div', 'tokens');
     board.appendChild(tokensEl);
@@ -798,6 +865,17 @@ const view = (() => {
     root.append(board, side);
     host.appendChild(root);
     buildTradeDialog(host);
+    buildOfferDialog(host);
+    setTempo(tempo, true);
+  }
+  function setTempo(k, quiet) {
+    tempo = k;
+    if (!quiet) { try { localStorage.setItem('handelsherren.tempo', String(k)); } catch (e) { /* egal */ } }
+    root.style.setProperty('--spd', String(speed()));
+    root.querySelectorAll('.tempo button').forEach(b => {
+      b.classList.toggle('on', Number(b.dataset.t) === k);
+      b.setAttribute('aria-pressed', String(Number(b.dataset.t) === k));
+    });
   }
 
   function reset() {
@@ -809,7 +887,9 @@ const view = (() => {
     if (actions) actions.classList.remove('wait');
     tokenEls.forEach(t => t.remove());
     tokenEls = [];
-    if (T.dlg && T.dlg.open) T.dlg.close();
+    if (T.dlg && T.dlg.open) closeTrade();
+    if (O.dlg && O.dlg.open) O.dlg.close();
+    O.key = '';
   }
 
   function select(f) {
@@ -863,7 +943,7 @@ const view = (() => {
       e.style.top = trackPos(r, 0);
       e.style.setProperty('--pc', colorOf(s));
       tokensEl.appendChild(e);
-      setTimeout(() => e.remove(), 900);
+      setTimeout(() => e.remove(), 900 * speed());
     });
   }
   function floatText(f, label, plus, delay) {
@@ -874,7 +954,7 @@ const view = (() => {
       e.style.left = trackPos(c, 0);
       e.style.top = trackPos(r, 0);
       tokensEl.appendChild(e);
-      setTimeout(() => e.remove(), 1700);
+      setTimeout(() => e.remove(), 1700 * speed());
     });
   }
   // Züge der letzten Aktion Feld für Feld nachziehen; gibt zurück, wann alles angekommen ist
@@ -885,15 +965,16 @@ const view = (() => {
     const movers = new Set(evs.filter(e => e.k === 'move' || e.k === 'jail').map(e => e.s));
     for (let s = 0; s < st.n; s++) if (!movers.has(s) || !smooth) place(s, st.pos[s]);
     let t = smooth ? start : 0;
+    const f1 = speed(), step = Math.round(STEP_MS * f1);
     if (smooth) {
       evs.forEach(e => {
         const tok = tokenEls[e.s];
         if (e.k === 'jail') {
           // in hohem Bogen in den Kerker
-          at(t, () => { if (tok) tok.classList.add('fly'); place(e.s, 8); hop(e.s, 260, true, true); });
-          at(t + 620, () => tok && tok.classList.remove('fly'));
-          ripple(e.s, 8, t + 520);
-          t += 700;
+          at(t, () => { if (tok) tok.classList.add('fly'); place(e.s, 8); hop(e.s, 260 * f1, true, true); });
+          at(t + 620 * f1, () => tok && tok.classList.remove('fly'));
+          ripple(e.s, 8, t + 520 * f1);
+          t += 700 * f1;
           return;
         }
         if (e.k !== 'move') return;
@@ -904,12 +985,12 @@ const view = (() => {
         for (let k = 0; k < n; k++) {
           f = (f + dir + N_FIELDS) % N_FIELDS;
           const ff = f, last = k === n - 1;
-          at(t, () => { place(e.s, ff); hop(e.s, STEP_MS, false, last); });
-          t += STEP_MS;
+          at(t, () => { place(e.s, ff); hop(e.s, step, false, last); });
+          t += step;
         }
         ripple(e.s, e.to, t);
-        t += 180;
-        at(t + 120, () => tok && tok.classList.remove('moving'));
+        t += 180 * f1;
+        at(t + 120 * f1, () => tok && tok.classList.remove('moving'));
       });
       at(t, () => { for (let s = 0; s < st.n; s++) place(s, st.pos[s]); });
     }
@@ -947,15 +1028,16 @@ const view = (() => {
     void diceEl.offsetWidth;
     diceEl.classList.add('roll');
     const face = () => 1 + Math.floor(Math.random() * 6);
-    for (let k = 0; k < ROLL_MS - 60; k += 70) at(k, () => showDice([face(), face()]));
-    at(ROLL_MS, () => {
+    const rollMs = Math.round(ROLL_MS * speed());
+    for (let k = 0; k < rollMs - 60; k += 70 + k / 12) at(k, () => showDice([face(), face()]));
+    at(rollMs, () => {
       showDice(st.dice);
       diceEl.classList.remove('roll');
       void diceEl.offsetWidth;
       diceEl.classList.add('settle');
       diceEl.classList.toggle('pasch', pasch);
     });
-    return ROLL_MS;
+    return rollMs;
   }
 
   /* --- Felder auf dem Brett --- */
@@ -980,8 +1062,9 @@ const view = (() => {
       const want = l >= MAX_LEVEL ? 'B' : String(l);
       if (bld.dataset.l !== want) {
         bld.dataset.l = want;
-        bld.innerHTML = l >= MAX_LEVEL ? '<i class="burg"></i>' : '<i></i>'.repeat(l);
-        // neues Haus bzw. die Burg fällt von oben auf den Streifen
+        bld.innerHTML = buildingsHtml(l);
+        b.classList.toggle('built', l > 0);
+        // neues Haus bzw. die Burg fällt von oben ins Feld
         if (fresh && l > lastLevel[f] && bld.lastElementChild) bld.lastElementChild.classList.add('pop');
       }
     });
@@ -1007,7 +1090,7 @@ const view = (() => {
     top.appendChild(nm);
     const l = st.level[f];
     if (F.t === 'town' && l > 0) {
-      const bl = make('span', 'fc-bld', l >= MAX_LEVEL ? '<i class="burg"></i>' : '<i></i>'.repeat(l));
+      const bl = make('span', 'fc-bld', buildingsHtml(l));
       bl.title = levelText(l);
       top.appendChild(bl);
     }
@@ -1059,7 +1142,7 @@ const view = (() => {
   /* --- Mitte: wer ist dran, Runde, Würfel, Brief, Handel, Verlauf --- */
   function paintMid(st, c, changed, delay) {
     const over = c.over || st.phase === 'over';
-    const active = over ? -2 : st.phase === 'trade' ? st.trade.from : st.turn;
+    const active = over ? -2 : turnOwner(st);
     turnEl.innerHTML = '';
     if (over) turnEl.textContent = 'Spiel vorbei';
     else {
@@ -1181,7 +1264,7 @@ const view = (() => {
       const t0 = performance.now();
       const step = now => {
         if (cashRun[s] !== run) return;
-        const k = Math.min(1, (now - t0) / 700);
+        const k = Math.min(1, (now - t0) / (700 * speed()));
         const v = Math.round(from + (to - from) * (1 - (1 - k) ** 3));
         shownCash[s] = v;
         P.cash.textContent = fmt(v);
@@ -1191,7 +1274,7 @@ const view = (() => {
       requestAnimationFrame(step);
     });
     // falls der Browser die Seite gerade nicht zeichnet (Hintergrund): Endwert trotzdem setzen
-    at(delay + 900, () => {
+    at(delay + 900 * speed(), () => {
       if (cashRun[s] !== run) return;
       cashRun[s] = null;
       shownCash[s] = to;
@@ -1201,7 +1284,7 @@ const view = (() => {
   function renderPlayers(st, c, delay) {
     if (plEls.length !== st.n) buildPlayers(st);
     const over = c.over || st.phase === 'over';
-    const active = st.phase === 'trade' ? st.trade.from : st.turn;
+    const active = turnOwner(st);
     const viewing = fieldsOf === null ? c.me : fieldsOf;
     for (let s = 0; s < st.n; s++) {
       const P = plEls[s];
@@ -1244,15 +1327,18 @@ const view = (() => {
       const Tr = st.trade;
       const box = make('div', 'offer-box');
       const h = make('b', 'ob-head');
-      h.textContent = Tr.to === c.me ? `${c.nameOf(Tr.from)} bietet dir einen Handel an:`
+      h.textContent = Tr.round && Tr.to === c.me ? `${c.nameOf(Tr.from)} macht dir einen Gegenvorschlag:`
+        : Tr.round ? `Gegenvorschlag von ${c.nameOf(Tr.from)} an ${c.nameOf(Tr.to)}:`
+        : Tr.to === c.me ? `${c.nameOf(Tr.from)} bietet dir einen Handel an:`
         : Tr.from === c.me ? `Dein Angebot an ${c.nameOf(Tr.to)}:`
           : `${c.nameOf(Tr.from)} bietet ${c.nameOf(Tr.to)} einen Handel an:`;
       box.append(h, tradeCols(st, Tr, c, false));
       actions.appendChild(box);
       if (c.canMove) {
         const ok = engine.valid(st, s, { t: 'accept' });
-        actions.append(button('Annehmen', () => ctx.move({ t: 'accept' }), 'primary', !ok),
-          button('Ablehnen', () => ctx.move({ t: 'decline' })));
+        actions.append(button('Annehmen', () => ctx.move({ t: 'accept' }), 'primary', !ok));
+        if ((Tr.round || 0) < MAX_COUNTER) actions.append(button('Gegenvorschlag', () => openCounter()));
+        actions.append(button('Ablehnen', () => ctx.move({ t: 'decline' })));
         if (!ok) note('Annehmen geht nicht – das Angebot passt nicht mehr zum Stand.');
       } else {
         note(Tr.from === c.me ? `Warte auf die Antwort von ${c.nameOf(Tr.to)} …` : `${c.nameOf(Tr.to)} prüft das Angebot …`, Tr.to);
@@ -1285,7 +1371,7 @@ const view = (() => {
   function renderInfo() {
     if (!current) return;
     const { st, c } = current;
-    const f = sel >= 0 ? sel : st.pos[st.phase === 'trade' ? st.trade.from : st.turn];
+    const f = sel >= 0 ? sel : st.pos[turnOwner(st)];
     const F = FIELDS[f];
     info.innerHTML = '';
     info.style.setProperty('--gc', isProp(f) ? fieldColor(f) : 'var(--surface-2)');
@@ -1418,7 +1504,7 @@ const view = (() => {
   const num = el => Math.max(0, Math.round((parseInt(el.value, 10) || 0) / 10) * 10);
   function buildTradeDialog(host) {
     const d = make('dialog', 'dlg trade-dlg');
-    d.innerHTML = `<form method="dialog"><h2>Handeln</h2><div class="tr-partners"></div>
+    d.innerHTML = `<form method="dialog"><h2 class="tr-title">Handeln</h2><p class="tr-with"></p><div class="tr-partners"></div>
       <div class="tr-cols"><section><h3>Du gibst</h3><div class="tr-fields give"></div>
       <label class="tr-cash"><i class="coin"></i><span>Taler</span><input class="gc" type="number" min="0" step="10" inputmode="numeric" value="0"><small class="gc-max"></small></label></section>
       <section><h3 class="get-h">Du bekommst</h3><div class="tr-fields get"></div>
@@ -1438,12 +1524,31 @@ const view = (() => {
     T.wcMax = d.querySelector('.wc-max');
     T.sum = d.querySelector('.tr-sum');
     T.msg = d.querySelector('.tr-msg');
-    d.querySelector('.tr-send').addEventListener('click', sendOffer);
+    T.title = d.querySelector('.tr-title');
+    T.with = d.querySelector('.tr-with');
+    T.send = d.querySelector('.tr-send');
+    T.send.addEventListener('click', sendOffer);
+    // Gegenvorschlag abgebrochen: das Angebot wieder groß zeigen
+    d.addEventListener('close', () => {
+      if (T.quiet) { T.quiet = false; return; }
+      if (T.mode === 'counter' && !T.sent && current && myOffer(current.st, current.c)) showOffer(true);
+    });
     [T.gc, T.wc].forEach(inp => inp.addEventListener('input', () => { T.msg.textContent = ''; paintSum(); }));
+  }
+  function closeTrade() {
+    if (!T.dlg.open) return;
+    T.quiet = true;
+    T.dlg.close();
   }
   function paintTrade() {
     const { st, c } = current;
     const me = st.turn;
+    const counter = T.mode === 'counter';
+    T.title.textContent = counter ? 'Gegenvorschlag' : 'Handeln';
+    T.with.hidden = !counter;
+    T.with.textContent = counter ? `an ${c.nameOf(T.partner)} – ändere, was du geben oder haben möchtest, z. B. mehr Taler.` : '';
+    T.partners.hidden = counter;
+    T.send.textContent = counter ? 'Gegenvorschlag senden' : 'Anbieten';
     T.partners.innerHTML = '';
     aliveSeats(st).filter(o => o !== me).forEach(o => {
       const b = make('button', o === T.partner ? 'on' : '');
@@ -1488,7 +1593,7 @@ const view = (() => {
     const Tr = { from: st.turn, to: T.partner, give: [...T.give], get: [...T.get], gc: num(T.gc), wc: num(T.wc) };
     if (!Tr.give.length && !Tr.gc && !Tr.get.length && !Tr.wc) return;
     const h = make('b');
-    h.textContent = 'Dein Angebot';
+    h.textContent = T.mode === 'counter' ? 'Dein Gegenvorschlag' : 'Dein Angebot';
     T.sum.append(h, tradeCols(st, Tr, c, true));
   }
   function openTrade(partner, field) {
@@ -1497,6 +1602,8 @@ const view = (() => {
     const others = aliveSeats(st).filter(o => o !== st.turn);
     if (!others.length) return;
     T.partner = partner !== undefined ? partner : others.includes(T.partner) ? T.partner : others[0];
+    T.mode = 'offer';
+    T.sent = false;
     T.give.clear();
     T.get.clear();
     if (field !== undefined) T.get.add(field);
@@ -1505,15 +1612,138 @@ const view = (() => {
     paintTrade();
     if (!T.dlg.open) T.dlg.showModal();
   }
+  // Gegenvorschlag: das erhaltene Angebot umgedreht als Ausgangspunkt
+  function openCounter() {
+    if (!current || !myOffer(current.st, current.c)) return;
+    const Tr = current.st.trade;
+    if ((Tr.round || 0) >= MAX_COUNTER) return;
+    if (O.dlg.open) O.dlg.close();
+    T.mode = 'counter';
+    T.sent = false;
+    T.at = current.st.moves;
+    T.partner = Tr.from;
+    T.give.clear();
+    T.get.clear();
+    Tr.get.forEach(f => T.give.add(f));
+    Tr.give.forEach(f => T.get.add(f));
+    T.gc.value = String(Tr.wc);
+    T.wc.value = String(Tr.gc);
+    paintTrade();
+    if (!T.dlg.open) T.dlg.showModal();
+  }
   function sendOffer() {
     const { st } = current;
-    const m = { t: 'offer', to: T.partner, give: [...T.give], get: [...T.get], gc: num(T.gc), wc: num(T.wc) };
+    const counter = T.mode === 'counter';
+    const m = counter ? { t: 'counter', give: [...T.give], get: [...T.get], gc: num(T.gc), wc: num(T.wc) }
+      : { t: 'offer', to: T.partner, give: [...T.give], get: [...T.get], gc: num(T.gc), wc: num(T.wc) };
     if (!m.give.length && !m.gc) { T.msg.textContent = 'Biete etwas an: ein Feld oder Taler.'; return; }
     if (!m.get.length && !m.wc) { T.msg.textContent = 'Wähle aus, was du dafür bekommen möchtest.'; return; }
     if (m.gc > st.cash[st.turn]) { T.msg.textContent = 'So viel Bargeld hast du nicht.'; return; }
     if (m.wc > st.cash[T.partner]) { T.msg.textContent = `So viel Bargeld hat ${current.c.nameOf(T.partner)} nicht.`; return; }
-    if (!ctx.move(m)) { T.msg.textContent = 'Das Angebot geht so nicht.'; return; }
-    T.dlg.close();
+    if (counter) {
+      const Tr = st.trade, same = (a, b) => a.length === b.length && a.every(f => b.includes(f));
+      if (same(m.give, Tr.get) && same(m.get, Tr.give) && m.gc === Tr.wc && m.wc === Tr.gc) {
+        T.msg.textContent = 'Ändere etwas am Angebot – oder nimm es einfach an.';
+        return;
+      }
+    }
+    T.sent = true;
+    if (!ctx.move(m)) {
+      T.sent = false;
+      T.msg.textContent = counter ? 'Der Gegenvorschlag geht so nicht.' : 'Das Angebot geht so nicht.';
+      return;
+    }
+    closeTrade();
+  }
+
+  /* --- Großes Fenster, wenn dir jemand etwas anbietet --- */
+  const myOffer = (st, c) => st.phase === 'trade' && !!st.trade && c.canMove && st.trade.to === c.me && !c.over;
+  function buildOfferDialog(host) {
+    const d = make('dialog', 'dlg offer-dlg');
+    d.innerHTML = `<form method="dialog"><div class="od-head"></div><div class="od-body"></div><div class="od-info"></div>
+      <div class="od-btns"><button class="btn od-no" type="button">Ablehnen</button><button class="btn od-counter" type="button">Gegenvorschlag</button><button class="btn primary od-yes" type="button">Annehmen</button></div>
+      <button class="od-later" value="later">Später entscheiden</button></form>`;
+    host.appendChild(d);
+    O.dlg = d;
+    O.head = d.querySelector('.od-head');
+    O.body = d.querySelector('.od-body');
+    O.info = d.querySelector('.od-info');
+    O.yes = d.querySelector('.od-yes');
+    O.no = d.querySelector('.od-no');
+    O.counter = d.querySelector('.od-counter');
+    O.yes.addEventListener('click', () => { if (ctx.move({ t: 'accept' }) && d.open) d.close(); });
+    O.no.addEventListener('click', () => { if (ctx.move({ t: 'decline' }) && d.open) d.close(); });
+    O.counter.addEventListener('click', () => openCounter());
+  }
+  function paintOffer(st, c) {
+    const Tr = st.trade, from = Tr.from, me = Tr.to;
+    const local = c.mode === 'local';
+    O.dlg.style.setProperty('--pc', colorOf(from));
+    O.head.innerHTML = '';
+    const big = pawn(from);
+    big.classList.add('big');
+    const tt = make('div');
+    const small = make('small');
+    small.textContent = Tr.round ? `Gegenvorschlag · Runde ${Tr.round + 1} von ${MAX_COUNTER + 1}` : 'Handelsangebot';
+    const h = make('h2');
+    const who = c.nameOf(from);
+    h.textContent = Tr.round ? `${who} macht ${local ? c.nameOf(me) : 'dir'} einen Gegenvorschlag`
+      : `${who} bietet ${local ? c.nameOf(me) : 'dir'} einen Handel an`;
+    tt.append(small, h);
+    O.head.append(big, tt);
+
+    O.body.innerHTML = '';
+    const after = simTrade(st, Tr);
+    // eigene Seite mit Stand nach dem Handel (z. B. „Grün 3/3“)
+    const side = (title, cls, fields, cash, view) => {
+      const sec = make('section', cls);
+      const h3 = make('h3');
+      h3.textContent = title;
+      const list = make('div', 'od-list');
+      fields.forEach(f => list.appendChild(view ? fieldCard(view, f, { owner: me }) : fieldCard(st, f)));
+      if (cash > 0) list.appendChild(cashCard(cash));
+      if (!fields.length && !(cash > 0)) { const e = make('span', 'tc-none'); e.textContent = 'nichts'; list.appendChild(e); }
+      sec.append(h3, list);
+      return sec;
+    };
+    O.body.append(side('Du bekommst', 'get', Tr.give, Tr.gc, after), make('span', 'od-swap', '⇄'), side('Du gibst', 'give', Tr.get, Tr.wc));
+
+    // Was hieße das? Bargeld danach und ganze Gruppen
+    O.info.innerHTML = '';
+    const lines = [];
+    const cashLine = make('p', 'od-cash');
+    cashLine.append(make('i', 'coin'), text(`Dein Bargeld: ${fmt(st.cash[me])} → `));
+    const nb = make('b');
+    nb.textContent = fmt(after.cash[me]);
+    nb.className = after.cash[me] >= st.cash[me] ? 'up' : 'down';
+    cashLine.appendChild(nb);
+    lines.push(cashLine);
+    Object.keys(GROUP_FIELDS).forEach(g => {
+      const name = GROUPS[g].name;
+      if (groupComplete(after, me, g) && !groupComplete(st, me, g)) lines.push(['good', `Damit gehören dir alle ${name} – doppelte Miete und du darfst bauen.`]);
+      if (groupComplete(after, from, g) && !groupComplete(st, from, g)) lines.push(['warn', `${who} bekommt damit alle ${name}.`]);
+    });
+    lines.forEach(l => {
+      if (l instanceof Element) { O.info.appendChild(l); return; }
+      const p = make('p', `od-hint ${l[0]}`);
+      p.textContent = l[1];
+      O.info.appendChild(p);
+    });
+    const ok = engine.valid(st, me, { t: 'accept' });
+    O.yes.disabled = !ok;
+    const canCounter = (Tr.round || 0) < MAX_COUNTER;
+    O.counter.hidden = !canCounter;
+    if (!ok) { const p = make('p', 'od-hint warn'); p.textContent = 'Annehmen geht nicht – das Angebot passt nicht mehr zum Stand.'; O.info.appendChild(p); }
+    if (!canCounter) { const p = make('p', 'od-hint'); p.textContent = 'Letzte Runde – jetzt nur noch annehmen oder ablehnen.'; O.info.appendChild(p); }
+  }
+  function showOffer(force) {
+    if (!current || !myOffer(current.st, current.c)) return;
+    paintOffer(current.st, current.c);
+    if (T.dlg.open) return;
+    if (!O.dlg.open && (force || O.key !== String(current.st.moves))) {
+      O.key = String(current.st.moves);
+      O.dlg.showModal();
+    }
   }
 
   /* --- Gesamt --- */
@@ -1523,7 +1753,11 @@ const view = (() => {
     prev = st;
     current = { st, c };
     if (tokenEls.length !== st.n) buildTokens(st);
-    if (T.dlg && T.dlg.open && (!c.canMove || st.phase === 'trade')) T.dlg.close();
+    if (T.dlg && T.dlg.open) {
+      const stale = T.mode === 'counter' ? !myOffer(st, c) || st.moves !== T.at : !c.canMove || st.phase === 'trade';
+      if (stale) closeTrade();
+    }
+    if (O.dlg && O.dlg.open && !myOffer(st, c)) O.dlg.close();
     let delay = 0;
     if (changed) {
       // Am selben Gerät gespielt: nach jedem Wechsel wieder die Felder des Spielers am Zug zeigen
@@ -1535,11 +1769,14 @@ const view = (() => {
       const same = old && old.n === st.n ? old : null;
       const start = paintDice(st, Boolean(same) && (st.ev || []).some(e => e.k === 'roll'));
       delay = animate(same, st, start);
+      // Antwort auf dein Angebot kurz einblenden
+      const ans = old && (st.ev || []).find(e => (e.k === 'accept' || e.k === 'decline') && e.to === c.me && e.s !== c.me);
+      if (ans && ctx.toast) ctx.toast(`${c.nameOf(ans.s)} ${ans.k === 'accept' ? 'nimmt dein Angebot an' : 'lehnt dein Angebot ab'}.`);
       // Knöpfe erst nutzbar, wenn die Figur steht
       actions.classList.toggle('wait', delay > 0);
       if (delay > 0) at(delay, () => actions.classList.remove('wait'));
     }
-    const active = st.phase === 'trade' ? st.trade.from : st.turn;
+    const active = turnOwner(st);
     tokenEls.forEach((t, s) => {
       t.classList.toggle('out', Boolean(st.out[s]));
       t.classList.toggle('turn', s === active && !c.over && st.phase !== 'over');
@@ -1551,6 +1788,7 @@ const view = (() => {
     renderInfo();
     renderFields(st, c);
     if (T.dlg && T.dlg.open) paintTrade();
+    if (myOffer(st, c)) showOffer(false);
   }
 
   return { mount, render, reset };
@@ -1593,7 +1831,7 @@ GameShell.start({
   },
   hint(vis) {
     const s = vis.turn;
-    if (vis.phase === 'trade') return 'Annehmen oder ablehnen?';
+    if (vis.phase === 'trade') return (vis.trade.round || 0) < MAX_COUNTER ? 'Annehmen, ablehnen oder Gegenvorschlag?' : 'Annehmen oder ablehnen?';
     if (vis.phase === 'buy') return `${FIELDS[vis.pos[s]].name} ist frei – kaufen?`;
     if (vis.phase === 'roll') return vis.jail[s] >= 0 ? 'Du sitzt im Kerker.' : vis.dbl > 0 ? 'Pasch – du darfst nochmal.' : '';
     return 'Bauen, handeln oder Zug beenden.';
